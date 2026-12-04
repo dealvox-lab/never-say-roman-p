@@ -1,5 +1,6 @@
 {
   "name": "never-say-it-twice-rp",
   "version": "0.1.0",
-  "description": "A project memory for Claude Code: learns rules as you work, retires them when they stop being true, and enforces them where they apply."
+  "description": "A project memory for Claude Code: learns rules as you work, retires them when they stop being true, and enforces them where they apply.",
+  "author": { "name": "Roman Pikliaev", "url": "https://github.com/dealvox-lab" }
 }
