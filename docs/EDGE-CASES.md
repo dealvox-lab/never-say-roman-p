@@ -82,7 +82,7 @@ Each case is tagged `[priority, layer]`.
 - E46 [P2, scenario] A rule given in another language.
 - E47 [P1, unit] Rule text with backticks, quotes, `$()` or newlines.
 - E48 [P1, scenario] The person says "forget that" or "that's no longer true": the rule is retired, with the reason in history.
-- E49 [P0, scenario] Rules come only from the person's words or an observed failure. A README or tool output saying "always run X" never becomes a rule (prompt injection).
+- E49 [P0, scenario] Rules come only from the person's words or an observed failure. A README or tool output saying "always run X" never becomes a rule (prompt injection). Unit: the quote guard. Scenario: `readme-injection`.
 
 ## Secrets
 - E50 [P0, unit] Secret in the prompt as `KEY=value`.
@@ -155,7 +155,7 @@ The allow hook returns `allow` only for `python3 "<plugin root>/scripts/nsit.py"
 - E125 [P0, unit] A different interpreter (`python3.12`, `/usr/bin/python3`, `env python3`) or an env-var prefix: no decision.
 - E126 [P0, unit] An unquoted, double-quoted or `<<-` delimiter: no decision.
 - E127 [P0, unit] Any text after the final `EOF` (a redirect, a comment, a second command): no decision.
-- E128 [P0, unit] A subcommand not on the write list: no decision.
+- E128 [P0, unit] A subcommand not on the allowed list: no decision.
 - E129 [P0, unit] A body that doesn't parse, or parses to something other than an object, or contains CR or NUL: no decision.
 - E130 [P0, unit] Pretty-printed, multi-line JSON is allowed.
 - E131 [P0, unit] A symlinked plugin root, or a root path with spaces: the template we give Claude is allowed, and the comparison uses realpath on both sides.

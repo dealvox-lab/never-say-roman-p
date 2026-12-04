@@ -34,8 +34,9 @@ Pick the first that exists:
 |---|---|
 | `rules.json` | Source of truth. Each rule has: `id`, `text`, `why`, `source {who, when, quote}`, `scope {paths, commands, keywords}`, `until`, `anchors`, `enforce {tool, pattern or glob, instead, example}`, `status`, `breaks`, `replaces`, `created_at_commit` |
 | `history.jsonl` | Append-only events: added, replaced, retired, flagged stale, broken, blocked, line replaced |
-| `pending.json` | Failure lessons (command, exit code and error type only, with an expiry) and session cue flags |
-| `sessions/<id>.json` | Markers for what was injected once (which path rules), kept per session **and per subagent**, so a subagent with a fresh context gets its path rules too. Pruned |
+| `pending.json` | Failure lessons (command, exit code and error type only, with an expiry) |
+| `render.json` | Hashes of what we last rendered, for the hand-edit check |
+| *(outside the project)* `$TMPDIR/nsit-<uid>/<session>.json` | Per-session state, mode 0600, pruned after two days. It holds: the cue time, the sweep flag, sha256 hashes of the person's prompts (5-word windows; no text), and once-per-session injection markers |
 | `task-rules.md` | Task rules rendered for people to read. Claude Code doesn't load it on its own |
 
 Rendered from `rules.json`, with a stored hash of each render:
@@ -61,7 +62,7 @@ Example: ``- Run tests with `uv run pytest`, not `pytest`. Why: dependencies liv
 | Hook | Does | Job |
 |---|---|---|
 | SessionStart (startup, resume, clear, compact) | Re-renders if our section's hash matches; if it doesn't, flags the change and leaves the section alone. Evaluates conditions and anchors: retires rules whose condition is met, flags stale ones with evidence and the closest match. Injects a short brief | 2, 5 |
-| UserPromptSubmit | Strong cues (always, never, from now on, we use, until, remember) flag the session for a sweep and point to the skill. Injects task rules whose keywords match | 1, 3 |
+| UserPromptSubmit | Hashes the prompt for the quote check (no text kept). Strong cues (the list in `nsit/cues.py`: always, never, from now on, we use, let's keep, until, remember, forget that, …; never a bare "don't") add one line pointing to the skill and flag the session for a sweep. Injects task rules whose keywords match | 1, 3 |
 | PreToolUse Bash/Edit/Write | Re-checks `until` first; stale rules never block. **First break:** a reminder as context only, never `allow`. **Second break:** deny, with the rule, its source and what to do instead | 6 |
 | PreToolUse Edit/Write | Injects matching path rules, once per session per rule. Denies direct edits to our section, store and rule files, with a pointer to the skill. The human part of `CLAUDE.md` stays editable | 3, 5 |
 | PostToolUseFailure Bash | Only failures with a clear signature (command not found, module missing, no such file or script) become a pending lesson | 4 |
@@ -132,7 +133,8 @@ python3 "<plugin root>/scripts/nsit.py" <sub> <<'EOF'
 EOF
 ```
 
-- **`<sub>`** comes from the write list: `add`, `retire`, `replace-line`, `lesson`.
+- **`<sub>`** comes from the allowed list: `add`, `retire`, `find` (read-only), `replace-line`, `lesson`.
+- **Quote guard (E49):** for `add` and `retire`, the body's `quote` must be the person's own words from this session. The check uses the prompt hashes (every 5-word window of the quote, or a whole short prompt), and the transcript's user-typed text as a fallback. Otherwise the hook **denies**, telling Claude not to store text from files or tool output.
 - **The path** is absolute and double-quoted. Its realpath must equal the realpath of the plugin root plus `/scripts/nsit.py`.
   - The plugin root comes from `CLAUDE_PLUGIN_ROOT` through one function, `paths.plugin_root()`.
   - The command template Claude is given comes from that same function.
