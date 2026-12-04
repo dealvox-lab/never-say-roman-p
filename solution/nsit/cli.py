@@ -3,7 +3,7 @@
     nsit.py hook <Event>     hook entry point (stdin: the hook's JSON); always exits 0
     nsit.py status [--json]  what's kept, and whether the plugin is healthy
 
-The write commands (add, retire, replace-line, lesson) arrive with the jobs.
+    nsit.py add | retire | find   JSON on stdin (the remember skill runs these)
 """
 import argparse
 import json
@@ -11,7 +11,7 @@ import os
 import platform
 import sys
 
-from . import __version__, allow, hooks, paths
+from . import __version__, allow, hooks, paths, render, rules
 from .root import project_root
 from .store import LockTimeout, Store
 
@@ -73,15 +73,51 @@ def print_status(info, out=sys.stdout):
     out.write("nsit: healthy\n" if info["healthy"] else "nsit: unhealthy: {}\n".format("; ".join(info["problems"])))
 
 
+def _read_json_stdin():
+    raw = sys.stdin.read()
+    try:
+        return json.loads(raw) if raw.strip() else None
+    except ValueError:
+        return None
+
+
+def run_writer(cmd):
+    """add / retire / find: JSON on stdin, one answer on stdout. Exit 0 ok, 1 rejected."""
+    data = _read_json_stdin()
+    if not isinstance(data, dict):
+        sys.stdout.write("rejected: expected one JSON object between the EOF markers\n")
+        return 1
+    root = project_root()
+    store = Store(root)
+    if cmd == "find":
+        ok, msg = rules.find(store, root, data)
+        sys.stdout.write(msg + "\n")
+        return 0 if ok else 1
+    ok, msg = rules.add(store, data, root) if cmd == "add" else rules.retire(store, data)
+    sys.stdout.write(msg + "\n")
+    if ok:
+        report = render.render(store, root, allow_create=True)
+        for item in report["flagged"]:
+            sys.stdout.write("note: {}\n".format(item))
+        if report["written"]:
+            sys.stdout.write("updated: {}\n".format(", ".join(report["written"])))
+    return 0 if ok else 1
+
+
 def main(argv):
     # Hook mode never goes through argparse: a usage error there would exit 2,
     # which Claude Code reads as "block".
     if argv[:1] == ["hook"]:
         return hooks.run(argv[1] if len(argv) > 1 else "")
+    if argv[:1] in (["add"], ["retire"], ["find"]) and len(argv) == 1:
+        return run_writer(argv[0])
     parser = argparse.ArgumentParser(prog="nsit.py", description="never-say-it-twice project memory")
     sub = parser.add_subparsers(dest="cmd")
     st = sub.add_parser("status", help="what's kept, and whether the plugin is healthy")
     st.add_argument("--json", action="store_true")
+    for name, text in (("add", "keep a rule (JSON on stdin)"), ("retire", "end a rule (JSON on stdin)"),
+                       ("find", "look for kept rules and instruction lines (JSON on stdin)")):
+        sub.add_parser(name, help=text)
     args = parser.parse_args(argv)
     if args.cmd == "status":
         info = status_info()

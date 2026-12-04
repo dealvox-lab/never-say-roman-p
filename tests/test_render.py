@@ -1,0 +1,136 @@
+"""Rendering: E20, E21, E24, E25, E27, path rules (E76), task rules (E77), empty store (E10)."""
+import os
+import tempfile
+import unittest
+
+import _util  # noqa: F401
+
+from nsit import render, rules
+from nsit.store import Store
+
+
+def rule(text, kind="project", **scope):
+    return {"text": text, "why": "because", "quote": text, "who": "Dana", "scope": dict(scope, kind=kind)}
+
+
+class RenderBase(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = os.path.realpath(self.tmp.name)
+        self.store = Store(self.root)
+        self.md = os.path.join(self.root, "CLAUDE.md")
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def add(self, *rs):
+        for r in rs:
+            ok, msg = rules.add(self.store, r, self.root)
+            self.assertTrue(ok, msg)
+        return render.render(self.store, self.root)
+
+    def read(self, path=None):
+        with open(path or self.md, "rb") as f:
+            return f.read()
+
+
+class ClaudeMdTest(RenderBase):
+    def test_e20_existing_file_only_gains_our_section(self):
+        human = b"# Project\n\nHuman line one.\n- keep this exactly   as is\n"
+        with open(self.md, "wb") as f:
+            f.write(human)
+        self.add(rule("Keep all dates in UTC"))
+        out = self.read()
+        self.assertTrue(out.startswith(human))
+        self.assertIn(b"- Keep all dates in UTC. Why: because. (Dana, ", out)
+        before = out
+        render.render(self.store, self.root)
+        self.assertEqual(self.read(), before, "a second render changes nothing")
+        self.add(rule("Use tabs"))
+        self.assertTrue(self.read().startswith(human))
+        self.assertEqual(self.read().count(render.START.encode()), 1)
+
+    def test_e21_only_agents_md(self):
+        with open(os.path.join(self.root, "AGENTS.md"), "w") as f:
+            f.write("# Agents\n")
+        self.add(rule("Keep all dates in UTC"))
+        self.assertTrue(self.read().startswith(b"@AGENTS.md\n\n" + render.START.encode()))
+
+    def test_no_claude_md_is_created_with_the_section(self):
+        self.add(rule("Keep all dates in UTC"))
+        self.assertTrue(self.read().startswith(render.START.encode()))
+
+    def test_e24_hand_edit_is_flagged_not_overwritten(self):
+        self.add(rule("Keep all dates in UTC"))
+        edited = self.read().replace(b"Keep all dates in UTC", b"Keep all dates in UTC (except logs)")
+        with open(self.md, "wb") as f:
+            f.write(edited)
+        report = self.add(rule("Use tabs"))
+        self.assertEqual(self.read(), edited)
+        self.assertTrue(any("edited by hand" in f for f in report["flagged"]))
+
+    def test_e25_deleted_section_returns_only_with_the_next_rule(self):
+        with open(self.md, "w") as f:
+            f.write("# Project\n")
+        self.add(rule("Keep all dates in UTC"))
+        with open(self.md, "w") as f:
+            f.write("# Project\n")
+        report = render.render(self.store, self.root, allow_create=False)
+        self.assertEqual(self.read(), b"# Project\n")
+        self.assertTrue(report["flagged"])
+        self.add(rule("Use tabs"))
+        self.assertIn(b"Use tabs", self.read())
+
+    def test_e27_crlf_and_bom_kept(self):
+        human = b"\xef\xbb\xbf# Project\r\n\r\nLine\r\n"
+        with open(self.md, "wb") as f:
+            f.write(human)
+        self.add(rule("Keep all dates in UTC"))
+        out = self.read()
+        self.assertTrue(out.startswith(human))
+        self.assertNotIn(b"\n", out.replace(b"\r\n", b""))
+
+    def test_retiring_the_last_rule_removes_the_section(self):
+        human = b"# Project\n"
+        with open(self.md, "wb") as f:
+            f.write(human)
+        self.add(rule("Keep all dates in UTC"))
+        rules.retire(self.store, {"text": "Keep all dates in UTC", "quote": "forget that"})
+        render.render(self.store, self.root)
+        self.assertEqual(self.read(), human)
+
+
+class OtherScopesTest(RenderBase):
+    def test_path_rules_file(self):
+        self.add(rule("Never edit generated clients", "paths", paths=["src/api/**", "my docs/[draft]/*.md"]))
+        path = os.path.join(self.root, ".claude", "rules", "nsit-src-api.md")
+        text = self.read(path).decode()
+        self.assertTrue(text.startswith('---\npaths:\n  - "src/api/**"\n  - "my docs/[draft]/*.md"\n---\n'))
+        self.assertIn("- Never edit generated clients. Why: because.", text)
+        self.assertFalse(os.path.exists(self.md), "path rules never go into CLAUDE.md")
+
+    def test_human_rules_files_are_never_touched(self):
+        rules_dir = os.path.join(self.root, ".claude", "rules")
+        os.makedirs(rules_dir)
+        with open(os.path.join(rules_dir, "testing.md"), "w") as f:
+            f.write("human\n")
+        self.add(rule("Never edit generated clients", "paths", paths=["src/api/**"]))
+        rules.retire(self.store, {"text": "Never edit generated clients", "quote": "forget that"})
+        render.render(self.store, self.root)
+        self.assertEqual(sorted(os.listdir(rules_dir)), ["testing.md"])
+
+    def test_e77_task_rules_only_in_task_rules_md(self):
+        self.add(rule("Write a down migration too", "task", task="writing migrations", keywords=["migration"]))
+        self.assertFalse(os.path.exists(self.md))
+        text = self.read(os.path.join(self.store.dir, "task-rules.md")).decode()
+        self.assertIn("- Write a down migration too. Why: because. (Dana, ", text)
+        self.assertIn("When: writing migrations.", text)
+
+    def test_e10_empty_store_creates_nothing(self):
+        report = render.render(self.store, self.root)
+        self.assertEqual(report, {"written": [], "flagged": []})
+        self.assertEqual(os.listdir(self.root), [])
+
+
+if __name__ == "__main__":
+    unittest.main()

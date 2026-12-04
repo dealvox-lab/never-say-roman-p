@@ -7,7 +7,7 @@ writer, and no decision for anything else (so the normal permission flow applies
     <JSON object, one or more lines>
     EOF
 
-- <sub> is on WRITE_SUBCOMMANDS.
+- <sub> is on ALLOWED_SUBCOMMANDS (the writer, plus the read-only find).
 - The path is absolute and double-quoted, holds none of $ ` \\ ", and its realpath
   is the realpath of paths.nsit_script(). The command template we give Claude
   comes from the same function.
@@ -22,7 +22,7 @@ import re
 
 from . import paths
 
-WRITE_SUBCOMMANDS = ("add", "retire", "replace-line", "lesson")
+ALLOWED_SUBCOMMANDS = ("add", "retire", "find", "replace-line", "lesson")
 
 _HEAD = re.compile(r"python3 \"([^\"\n]+)\" ([a-z][a-z-]*) <<'EOF'")
 _UNSAFE_IN_QUOTES = set('$`\\"')
@@ -35,7 +35,7 @@ def _quotable(path):
 def command_template(sub):
     """The exact command Claude is told to run; JSON goes where <JSON> stands."""
     script = paths.nsit_script()
-    if sub not in WRITE_SUBCOMMANDS or not _quotable(script):
+    if sub not in ALLOWED_SUBCOMMANDS or not _quotable(script):
         return None
     return "python3 \"{}\" {} <<'EOF'\n<JSON>\nEOF".format(script, sub)
 
@@ -60,7 +60,7 @@ def decide(command):
     if not m:
         return None
     path, sub = m.group(1), m.group(2)
-    if sub not in WRITE_SUBCOMMANDS:
+    if sub not in ALLOWED_SUBCOMMANDS:
         return None
     if lines[-1] != "EOF":
         return None

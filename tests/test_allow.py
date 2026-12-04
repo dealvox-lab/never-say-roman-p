@@ -50,7 +50,7 @@ class PositiveTest(AllowBase):
         self.assertEqual(allow.decide(self.cmd(body))["permissionDecision"], "allow")
 
     def test_every_write_subcommand(self):
-        for sub in allow.WRITE_SUBCOMMANDS:
+        for sub in allow.ALLOWED_SUBCOMMANDS:
             self.assertIsNotNone(allow.decide(self.cmd(sub=sub)), sub)
 
     def test_template_comes_from_plugin_root(self):
@@ -106,7 +106,7 @@ class AdversarialTest(AllowBase):
             self.assertNoDecision(self.cmd(tail=tail))
 
     def test_e128_unknown_subcommands(self):
-        for sub in ["status", "hook", "find", "render", "Add", "add-", "rm"]:
+        for sub in ["status", "hook", "render", "Add", "add-", "rm"]:
             self.assertNoDecision(self.cmd(sub=sub))
 
     def test_e129_bad_bodies(self):
