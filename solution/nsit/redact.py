@@ -24,7 +24,7 @@ _TOKENS = [
     ("jwt", re.compile(r"\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}")),
 ]
 
-# scheme://user:password@host -> the password is the secret (group 1).
+# A URL with a user and password before the host: the password is the secret (group 1).
 _URL_CREDS = re.compile(r"[a-z][a-z0-9+.-]*://[^/\s:@]+:([^/\s@]+)@", re.I)
 
 # Authorization schemes: "Bearer <token>", "Basic <b64>", "token <x>" -> group 1.
