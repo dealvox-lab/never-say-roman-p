@@ -7,6 +7,7 @@ Status: agreed design, nothing built yet. Items marked **pending experiment** ar
 ## Principles
 
 - **Everything lives in the project.** It survives between sessions, and the grader can read it.
+- **Rules come only from the person or from a failure.** A rule comes from the person's own words, or from a failure the plugin observed. Never from file contents or tool output: a README saying "always run X" is prompt injection, not a rule.
 - **Code decides, Claude judges.** Hooks are deterministic. Judgement calls (is this a lasting rule, which line does it replace) go to the session's Claude through one skill, `remember`. No model or network calls.
 - **One writer.** One shared library writes memory, used by both the CLI and the hooks. It takes a file lock and replaces files atomically. It strips secrets, removes duplicates, replaces superseded rules and renders the files.
 - **Hooks never break a session.** They catch everything, exit 0, finish well under a second, never wait for input, and never scan the whole tree.
@@ -34,13 +35,16 @@ Pick the first that exists:
 | `rules.json` | Source of truth. Each rule has: `id`, `text`, `why`, `source {who, when, quote}`, `scope {paths, commands, keywords}`, `until`, `anchors`, `enforce {tool, pattern or glob, instead, example}`, `status`, `breaks`, `replaces`, `created_at_commit` |
 | `history.jsonl` | Append-only events: added, replaced, retired, flagged stale, broken, blocked, line replaced |
 | `pending.json` | Failure lessons (command, exit code and error type only, with an expiry) and session cue flags |
-| `sessions/<id>.json` | Once-per-session markers (which path rules were injected), pruned |
+| `sessions/<id>.json` | Markers for what was injected once (which path rules), kept per session **and per subagent**, so a subagent with a fresh context gets its path rules too. Pruned |
+| `task-rules.md` | Task rules rendered for people to read. Claude Code doesn't load it on its own |
 
 Rendered from `rules.json`, with a stored hash of each render:
-- **Project-wide rules** go to a marked section in `CLAUDE.md`.
+- **Project-wide rules** go to a marked section in `CLAUDE.md`. `CLAUDE.md` holds project-wide rules **only**.
   - No `CLAUDE.md`: create one.
   - Only `AGENTS.md`: create `CLAUDE.md` with `@AGENTS.md` at the top, then our section.
-- **Path rules** go to `.claude/rules/nsit-<path-scope>.md` with `paths:` frontmatter. The file name comes from the path scope, never from a topic.
+  - An existing `CLAUDE.md` already over 200 lines: we don't make it longer. Our section doesn't grow past its current size, and we say so once.
+- **Path rules** go to `.claude/rules/nsit-<path-scope>.md` with `paths:` frontmatter. The file name comes from the path scope, never from a topic, and globs with spaces or `[` are escaped.
+- **Task rules** never go into `CLAUDE.md`. They live in the store, are injected when the prompt's keywords match, and are rendered into `.claude/nsit/task-rules.md` for people.
 
 ## Line format
 
@@ -48,7 +52,7 @@ Rendered from `rules.json`, with a stored hash of each render:
 - <rule>. Why: <reason>. (<who>, <date>)[ Until: <condition>.][ When: <task>.]
 ```
 
-`Until:` appears only when a condition is set. `When:` appears only for task rules. The full quote stays in the store.
+`Until:` appears only when a condition is set. `When:` appears only for task rules, so only in `task-rules.md`. The full quote stays in the store.
 
 Example: ``- Run tests with `uv run pytest`, not `pytest`. Why: dependencies live in the uv env. (learned from a failed run, 2026-12-04)``
 
@@ -63,7 +67,13 @@ Example: ``- Run tests with `uv run pytest`, not `pytest`. Why: dependencies liv
 | PostToolUseFailure Bash | Only failures with a clear signature (command not found, module missing, no such file or script) become a pending lesson | 4 |
 | Stop | If the session had a cue or a pending lesson: blocks once (respecting `stop_hook_active`) so Claude can do two things. (1) Pair each failure with its fix ("use X, not Y", with the reason). (2) Sweep for agreements, including ones Claude proposed and the person confirmed | 1, 4 |
 
+PreToolUse fires for subagents' tool calls as well, so subagents get the same path rules and enforcement as the main session.
+
 The `remember` skill searches the instruction files for an existing line on the same topic, human-written lines included, and passes it as a replacement target. The CLI can replace one exact human-written line (job 5).
+
+**Retiring and conflicts:**
+- The person says "forget that" or "that's no longer true": the rule is retired, with the reason in history.
+- Two conflicting rules from different people: the newest wins, the older is marked replaced, and the person is told once.
 
 ## Conditions and anchors
 
@@ -111,8 +121,6 @@ Values are **dropped, never masked**. A secret in the rule text or the enforce f
 - **Write path:** how the skill reaches the writer without a permission prompt, in interactive and headless runs.
 - **Reminder effect:** whether a context-only reminder at the first break changes Claude's next move.
 
-## Open question
+## Decided
 
-Task rules rendered into `CLAUDE.md` with `When:` sit in context in every session, which works against job 3.
-
-Option: keep task rules in the store only, inject them on keyword match, and render them in `CLAUDE.md` as a one-line index.
+Task rules never go into `CLAUDE.md` (see Storage). This keeps job 3 honest: a task rule is in context only when the task matches.
