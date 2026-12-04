@@ -50,6 +50,17 @@ def build_command(sub, obj):
 
 def decide(command):
     """A PreToolUse decision dict for the exact shape, else None."""
+    parsed = parse(command)
+    if parsed is None:
+        return None
+    return {
+        "permissionDecision": "allow",
+        "permissionDecisionReason": "never-say-it-twice: its own memory writer (nsit.py {})".format(parsed[0]),
+    }
+
+
+def parse(command):
+    """(subcommand, JSON object) for the exact shape, else None."""
     if not isinstance(command, str) or "\r" in command or "\x00" in command:
         return None
     text = command[:-1] if command.endswith("\n") else command
@@ -77,7 +88,4 @@ def decide(command):
         return None
     if not isinstance(obj, dict):
         return None
-    return {
-        "permissionDecision": "allow",
-        "permissionDecisionReason": "never-say-it-twice: its own memory writer (nsit.py {})".format(sub),
-    }
+    return sub, obj

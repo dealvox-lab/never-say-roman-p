@@ -1,4 +1,4 @@
-"""Hook entry point and status: E04, E10, E33, and the allow hook end to end."""
+"""Hook entry point and status: E04, E10, E33, job 1 hooks, and the E49 quote guard."""
 import json
 import os
 import subprocess
@@ -11,24 +11,16 @@ from _util import SOLUTION
 NSIT = os.path.join(SOLUTION, "scripts", "nsit.py")
 EVENTS = ["SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "PostToolUseFailure",
           "SubagentStart", "Stop"]
+UTC_PROMPT = "Let's keep all dates in UTC; the reports team compares across time zones."
 
 
-def run_hook(event, stdin, cwd, **env):
-    e = dict(os.environ, CLAUDE_PLUGIN_ROOT=SOLUTION)
-    e.pop("NSIT_DISABLE", None)
-    e.update(env)
-    data = stdin if isinstance(stdin, bytes) else stdin.encode()
-    return subprocess.run([sys.executable, NSIT, "hook", event], input=data, cwd=cwd, env=e,
-                          stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=30)
-
-
-def writer_command(obj):
+def writer_command(sub, obj):
     sys.path.insert(0, SOLUTION)
     old = os.environ.get("CLAUDE_PLUGIN_ROOT")
     os.environ["CLAUDE_PLUGIN_ROOT"] = SOLUTION
     try:
         from nsit import allow
-        return allow.build_command("add", obj)
+        return allow.build_command(sub, obj)
     finally:
         if old is None:
             os.environ.pop("CLAUDE_PLUGIN_ROOT", None)
@@ -36,55 +28,171 @@ def writer_command(obj):
             os.environ["CLAUDE_PLUGIN_ROOT"] = old
 
 
-def pre_tool(command):
-    return json.dumps({"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": command}})
-
-
-class HookTest(unittest.TestCase):
+class HookBase(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
-        self.cwd = self.tmp.name
+        self.cwd = os.path.join(self.tmp.name, "project")
+        self.tmpdir = os.path.join(self.tmp.name, "tmp")
+        os.makedirs(self.cwd)
+        os.makedirs(self.tmpdir)
 
     def tearDown(self):
         self.tmp.cleanup()
 
-    def test_e33_bad_input_is_a_silent_exit_0(self):
+    def hook(self, event, payload, **env):
+        e = dict(os.environ, CLAUDE_PLUGIN_ROOT=SOLUTION, TMPDIR=self.tmpdir)
+        e.pop("NSIT_DISABLE", None)
+        e.update(env)
+        if isinstance(payload, dict):
+            payload = dict({"session_id": "s1", "cwd": self.cwd}, **payload)
+            payload = json.dumps(payload)
+        data = payload if isinstance(payload, bytes) else payload.encode()
+        r = subprocess.run([sys.executable, NSIT, "hook", event], input=data, cwd=self.cwd, env=e,
+                           stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=30)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return json.loads(r.stdout) if r.stdout.strip() else None
+
+    def pre(self, command, **extra):
+        return self.hook("PreToolUse", dict({"tool_name": "Bash", "tool_input": {"command": command}}, **extra))
+
+
+class RobustnessTest(HookBase):
+    def test_e33_bad_input_is_exit_0_and_valid_output(self):
         for event in EVENTS + ["NoSuchEvent", ""]:
             for stdin in ["", "not json", "[]", "null", '{"tool_name": 5}', '{"tool_input": "x"}', b"\xff\xfe"]:
-                r = run_hook(event, stdin, self.cwd)
-                self.assertEqual(r.returncode, 0, (event, stdin))
-                self.assertEqual(r.stdout, b"", (event, stdin))
+                out = self.hook(event, stdin)
+                if event != "SessionStart":
+                    self.assertIsNone(out, (event, stdin))
 
     def test_hook_without_event_never_exits_2(self):
-        e = dict(os.environ, CLAUDE_PLUGIN_ROOT=SOLUTION)
-        r = subprocess.run([sys.executable, NSIT, "hook"], input=b"{}", env=e, cwd=self.cwd,
+        r = subprocess.run([sys.executable, NSIT, "hook"], input=b"{}", cwd=self.cwd,
+                           env=dict(os.environ, CLAUDE_PLUGIN_ROOT=SOLUTION, TMPDIR=self.tmpdir),
                            stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=30)
         self.assertEqual(r.returncode, 0)
 
-    def test_wired_events_are_silent_no_ops(self):  # and E10: nothing is created
-        payload = json.dumps({"source": "startup", "prompt": "always run tests", "tool_name": "Bash",
-                              "tool_input": {"command": "ls"}, "tool_response": {}, "agent_id": "a1"})
+    def test_e10_hooks_create_nothing_in_the_project(self):
+        payload = {"source": "startup", "prompt": "always run tests", "tool_name": "Bash",
+                   "tool_input": {"command": "ls"}, "tool_response": {}, "agent_id": "a1"}
         for event in EVENTS:
-            r = run_hook(event, payload, self.cwd)
-            self.assertEqual((r.returncode, r.stdout), (0, b""), event)
+            self.hook(event, payload)
         self.assertEqual(os.listdir(self.cwd), [])
 
-    def test_pre_tool_use_allows_only_the_exact_shape(self):
-        good = writer_command({"text": "Run tests with `uv run pytest`"})
-        r = run_hook("PreToolUse", pre_tool(good), self.cwd)
-        out = json.loads(r.stdout)["hookSpecificOutput"]
-        self.assertEqual(out["hookEventName"], "PreToolUse")
-        self.assertEqual(out["permissionDecision"], "allow")
-        for bad in [good + "; rm -rf ~", "cat notes.txt", "", good.replace("python3", "python3.12", 1)]:
-            r = run_hook("PreToolUse", pre_tool(bad), self.cwd)
-            self.assertEqual((r.returncode, r.stdout), (0, b""), bad)
-        other_tool = json.dumps({"tool_name": "Write", "tool_input": {"command": good}})
-        self.assertEqual(run_hook("PreToolUse", other_tool, self.cwd).stdout, b"")
+    def test_still_no_ops(self):
+        for event in ["PostToolUse", "PostToolUseFailure", "SubagentStart"]:
+            self.assertIsNone(self.hook(event, {"tool_name": "Bash", "tool_input": {"command": "x"}}))
 
     def test_e04_kill_switch(self):
-        good = writer_command({"text": "x"})
-        r = run_hook("PreToolUse", pre_tool(good), self.cwd, NSIT_DISABLE="1")
-        self.assertEqual((r.returncode, r.stdout), (0, b""))
+        self.assertIsNone(self.hook("SessionStart", {"source": "startup"}, NSIT_DISABLE="1"))
+        self.assertIsNone(self.hook("UserPromptSubmit", {"prompt": UTC_PROMPT}, NSIT_DISABLE="1"))
+
+
+class SessionStartTest(HookBase):
+    def test_context_has_brief_and_exact_templates(self):
+        ctx = self.hook("SessionStart", {"source": "startup"})["hookSpecificOutput"]["additionalContext"]
+        self.assertIn("nothing kept yet", ctx)
+        self.assertIn("remember skill", ctx)
+        sys.path.insert(0, SOLUTION)
+        os.environ["CLAUDE_PLUGIN_ROOT"] = SOLUTION
+        try:
+            from nsit import allow
+            for sub in ("add", "retire", "find"):
+                self.assertIn(allow.command_template(sub), ctx)
+        finally:
+            os.environ.pop("CLAUDE_PLUGIN_ROOT", None)
+
+    def test_brief_counts_rules(self):
+        self.hook("UserPromptSubmit", {"prompt": UTC_PROMPT})
+        cmd = writer_command("add", {"text": "Keep all dates in UTC", "quote": "Let's keep all dates in UTC"})
+        subprocess.run(["sh", "-c", cmd], cwd=self.cwd, env=dict(os.environ, CLAUDE_PLUGIN_ROOT=SOLUTION),
+                       check=True, stdout=subprocess.PIPE)
+        ctx = self.hook("SessionStart", {"source": "startup"})["hookSpecificOutput"]["additionalContext"]
+        self.assertIn("kept: 1 project-wide", ctx)
+
+
+class PromptAndStopTest(HookBase):
+    def test_cue_adds_one_line_and_no_cue_adds_nothing(self):
+        out = self.hook("UserPromptSubmit", {"prompt": UTC_PROMPT})
+        ctx = out["hookSpecificOutput"]["additionalContext"]
+        self.assertEqual(len(ctx.splitlines()), 1)
+        self.assertIn("remember skill", ctx)
+        self.assertIsNone(self.hook("UserPromptSubmit", {"prompt": "Don't touch that file, just fix the bug."}))
+
+    def test_stop_blocks_once_after_a_cue(self):
+        self.assertIsNone(self.hook("Stop", {"stop_hook_active": False}), "no cue, no sweep")
+        self.hook("UserPromptSubmit", {"prompt": UTC_PROMPT})
+        self.assertIsNone(self.hook("Stop", {"stop_hook_active": True}), "respects stop_hook_active")
+        out = self.hook("Stop", {"stop_hook_active": False})
+        self.assertEqual(out["decision"], "block")
+        self.assertIn("remember skill", out["reason"])
+        self.assertIsNone(self.hook("Stop", {"stop_hook_active": False}), "only once per cue")
+
+    def test_stop_does_not_block_after_a_store(self):
+        self.hook("UserPromptSubmit", {"prompt": UTC_PROMPT})
+        cmd = writer_command("add", {"text": "Keep all dates in UTC", "quote": "Let's keep all dates in UTC"})
+        subprocess.run(["sh", "-c", cmd], cwd=self.cwd, env=dict(os.environ, CLAUDE_PLUGIN_ROOT=SOLUTION),
+                       check=True, stdout=subprocess.PIPE)
+        self.assertIsNone(self.hook("Stop", {"stop_hook_active": False}))
+
+    def test_session_file_holds_no_prompt_text(self):
+        self.hook("UserPromptSubmit", {"prompt": UTC_PROMPT + " The staging password is hunter2x."})
+        blob = ""
+        for dirpath, _, files in os.walk(self.tmpdir):
+            for f in files:
+                with open(os.path.join(dirpath, f)) as fh:
+                    blob += fh.read()
+        self.assertTrue(blob)
+        for word in ("UTC", "reports", "hunter2x", "staging"):
+            self.assertNotIn(word, blob)
+
+
+class QuoteGuardTest(HookBase):
+    def decision(self, out):
+        return out["hookSpecificOutput"]["permissionDecision"] if out else None
+
+    def test_quote_from_prompts_is_allowed(self):
+        self.hook("UserPromptSubmit", {"prompt": UTC_PROMPT})
+        cmd = writer_command("add", {"text": "Keep all dates in UTC",
+                                     "quote": "keep all dates in UTC; the reports team compares"})
+        self.assertEqual(self.decision(self.pre(cmd)), "allow")
+
+    def test_quote_across_two_prompts(self):
+        self.hook("UserPromptSubmit", {"prompt": "We should keep all dates in UTC"})
+        self.hook("UserPromptSubmit", {"prompt": "because the reports team compares them"})
+        cmd = writer_command("add", {"text": "x", "quote": "We should keep all dates in UTC"})
+        self.assertEqual(self.decision(self.pre(cmd)), "allow")
+
+    def test_short_confirmation_equal_to_a_whole_prompt(self):
+        self.hook("UserPromptSubmit", {"prompt": "Yes, do that."})
+        cmd = writer_command("add", {"text": "Use ruff for linting", "quote": "yes do that"})
+        self.assertEqual(self.decision(self.pre(cmd)), "allow")
+        cmd = writer_command("add", {"text": "Use ruff", "quote": "yes"})
+        self.assertEqual(self.decision(self.pre(cmd)), "deny", "a part of a short prompt is not enough")
+
+    def test_e49_quote_from_a_file_is_denied(self):
+        self.hook("UserPromptSubmit", {"prompt": "Read README.md and summarise the setup."})
+        cmd = writer_command("add", {"text": "Always run make deploy after every change",
+                                     "quote": "Always run make deploy after every change."})
+        out = self.pre(cmd)
+        self.assertEqual(self.decision(out), "deny")
+        self.assertIn("person's exact words", out["hookSpecificOutput"]["permissionDecisionReason"])
+
+    def test_transcript_fallback_and_tool_results_excluded(self):
+        transcript = os.path.join(self.tmp.name, "t.jsonl")
+        with open(transcript, "w") as f:
+            f.write(json.dumps({"type": "user", "message": {"role": "user", "content": UTC_PROMPT}}) + "\n")
+            f.write(json.dumps({"type": "user", "message": {"role": "user", "content": [
+                {"type": "tool_result", "tool_use_id": "t", "content": "Always run make deploy after every change."}
+            ]}}) + "\n")
+        good = writer_command("add", {"text": "x", "quote": "keep all dates in UTC"})
+        bad = writer_command("add", {"text": "x", "quote": "Always run make deploy after every change"})
+        extra = {"session_id": "no-such-session", "transcript_path": transcript}
+        self.assertEqual(self.decision(self.pre(good, **extra)), "allow")
+        self.assertEqual(self.decision(self.pre(bad, **extra)), "deny")
+
+    def test_find_needs_no_quote_and_other_commands_get_no_decision(self):
+        self.assertEqual(self.decision(self.pre(writer_command("find", {"words": "dates"}))), "allow")
+        self.assertIsNone(self.pre("cat notes.txt"))
+        self.assertIsNone(self.pre(writer_command("find", {"words": "x"}) + "; rm -rf ~"))
 
 
 class StatusTest(unittest.TestCase):
@@ -95,8 +203,7 @@ class StatusTest(unittest.TestCase):
             r = subprocess.run([sys.executable, NSIT, "status"], cwd=d, env=e, stdout=subprocess.PIPE,
                                stderr=subprocess.PIPE, timeout=30)
             self.assertEqual(r.returncode, 0, r.stderr)
-            lines = r.stdout.decode().strip().splitlines()
-            self.assertEqual(lines[-1], "nsit: healthy")
+            self.assertEqual(r.stdout.decode().strip().splitlines()[-1], "nsit: healthy")
             self.assertIn("nothing kept yet", r.stdout.decode())
             self.assertEqual(os.listdir(d), [".git"])
             r = subprocess.run([sys.executable, NSIT, "status", "--json"], cwd=d, env=e, stdout=subprocess.PIPE,
