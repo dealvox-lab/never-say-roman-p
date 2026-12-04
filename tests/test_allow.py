@@ -13,8 +13,8 @@ class AllowBase(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.root = os.path.join(os.path.realpath(self.tmp.name), "plugin root")  # E131: a space
-        os.makedirs(os.path.join(self.root, "bin"))
-        self.script = os.path.join(self.root, "bin", "nsit.py")
+        os.makedirs(os.path.join(self.root, "scripts"))
+        self.script = os.path.join(self.root, "scripts", "nsit.py")
         with open(self.script, "w") as f:
             f.write("import sys\nopen(sys.argv[2], 'w').write(sys.stdin.read()) if len(sys.argv) > 2 else None\n")
         self._old = os.environ.get("CLAUDE_PLUGIN_ROOT")
@@ -82,13 +82,13 @@ class AdversarialTest(AllowBase):
 
     def test_e124_lookalike_relative_unquoted_paths(self):
         for path in [
-            self.script + ".evil", self.root + "2/bin/nsit.py", os.path.join(self.root, "bin", "nsit2.py"),
-            "bin/nsit.py", "./bin/nsit.py", "/tmp/bin/nsit.py",
+            self.script + ".evil", self.root + "2/scripts/nsit.py", os.path.join(self.root, "scripts", "nsit2.py"),
+            "scripts/nsit.py", "./scripts/nsit.py", "/tmp/scripts/nsit.py", self.root + "/bin/nsit.py",
         ]:
             self.assertNoDecision(self.cmd(path=path))
         self.assertNoDecision("python3 {} add <<'EOF'\n{{}}\nEOF".format(self.script.replace(" ", "\\ ")))
         self.assertNoDecision("python3 '{}' add <<'EOF'\n{{}}\nEOF".format(self.script))
-        self.assertNoDecision(self.cmd(path=self.root + "/bin/$(id)/../nsit.py"))
+        self.assertNoDecision(self.cmd(path=self.root + "/scripts/$(id)/../nsit.py"))
 
     def test_e125_other_interpreters_and_env_prefixes(self):
         for interp in ["python3.12", "/usr/bin/python3", "env python3", "python", "FOO=1 python3", "sudo python3",
@@ -143,7 +143,7 @@ class SymlinkRootTest(AllowBase):
         os.symlink(self.root, link)
         os.environ["CLAUDE_PLUGIN_ROOT"] = link
         self.assertEqual(paths.plugin_root(), self.root)
-        via_link = self.cmd(path=os.path.join(link, "bin", "nsit.py"))
+        via_link = self.cmd(path=os.path.join(link, "scripts", "nsit.py"))
         via_real = self.cmd(path=self.script)
         self.assertIsNotNone(allow.decide(via_link))
         self.assertIsNotNone(allow.decide(via_real))

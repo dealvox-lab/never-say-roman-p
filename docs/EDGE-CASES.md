@@ -146,7 +146,7 @@ Each case is tagged `[priority, layer]`.
 - E110 [P1, unit] Two conflicting rules from different people: the newest wins, the older is marked replaced, and the person is told once.
 
 ## Write path (allow hook)
-The allow hook returns `allow` only for `python3 "<plugin root>/bin/nsit.py" <sub> <<'EOF'`, a JSON body, then `EOF`. Every case below that isn't that exact shape must get **no decision**, so the normal permission flow applies.
+The allow hook returns `allow` only for `python3 "<plugin root>/scripts/nsit.py" <sub> <<'EOF'`, a JSON body, then `EOF`. Every case below that isn't that exact shape must get **no decision**, so the normal permission flow applies.
 - E120 [P0, unit] Chained commands (`;`, `&&`, `||`, `|`, `&`, a newline) before or after: no decision.
 - E121 [P0, unit] A body line that is exactly `EOF`: no decision.
 - E122 [P0, unit] `$(…)` or backticks inside the JSON are allowed and inert: a real run passes them through literally.

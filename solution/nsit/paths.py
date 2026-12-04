@@ -17,8 +17,8 @@ def plugin_root():
 
 
 def nsit_script():
-    """Absolute, realpath'd path of bin/nsit.py."""
-    return os.path.join(plugin_root(), "bin", "nsit.py")
+    """Absolute, realpath'd path of scripts/nsit.py."""
+    return os.path.join(plugin_root(), "scripts", "nsit.py")
 
 
 def wrapper_script():

@@ -3,7 +3,7 @@
 It returns an "allow" decision for exactly one command shape, the plugin's own
 writer, and no decision for anything else (so the normal permission flow applies):
 
-    python3 "<plugin root>/bin/nsit.py" <sub> <<'EOF'
+    python3 "<plugin root>/scripts/nsit.py" <sub> <<'EOF'
     <JSON object, one or more lines>
     EOF
 

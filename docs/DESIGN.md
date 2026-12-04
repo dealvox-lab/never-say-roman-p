@@ -127,13 +127,13 @@ Values are **dropped, never masked**. A secret in the rule text or the enforce f
 The most security-sensitive code in the plugin. It returns `allow` for exactly this shape, and gives **no decision** for anything else, so the normal permission flow applies:
 
 ```
-python3 "<plugin root>/bin/nsit.py" <sub> <<'EOF'
+python3 "<plugin root>/scripts/nsit.py" <sub> <<'EOF'
 <JSON body, one or more lines>
 EOF
 ```
 
 - **`<sub>`** comes from the write list: `add`, `retire`, `replace-line`, `lesson`.
-- **The path** is absolute and double-quoted. Its realpath must equal the realpath of the plugin root plus `/bin/nsit.py`.
+- **The path** is absolute and double-quoted. Its realpath must equal the realpath of the plugin root plus `/scripts/nsit.py`.
   - The plugin root comes from `CLAUDE_PLUGIN_ROOT` through one function, `paths.plugin_root()`.
   - The command template Claude is given comes from that same function.
 - **The body** is every line between the opening line and the final `EOF`.
@@ -164,7 +164,7 @@ solution/
   .claude-plugin/plugin.json
   hooks/hooks.json      every event → hooks/run.sh <Event>
   hooks/run.sh          POSIX sh wrapper
-  bin/nsit.py           CLI entry (version guard, then nsit.cli)
+  scripts/nsit.py       CLI entry (version guard, then nsit.cli); not bin/, which Claude Code puts on PATH
   nsit/                 cli, hooks, paths, root, store, redact, failures, allow
   skills/remember/      (job 1)
 tests/                  repo root, python3 -m unittest discover -s tests
