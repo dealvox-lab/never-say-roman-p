@@ -14,6 +14,8 @@ import os
 import re
 import tempfile
 
+from . import globs
+
 START = "<!-- nsit:start -->"
 END = "<!-- nsit:end -->"
 HEADING = "## Agreed rules (kept by never-say-it-twice)"
@@ -147,7 +149,7 @@ def slug_for(paths):
 
 
 def path_rules_file(paths, rules):
-    lines = ["---", "paths:"] + ["  - " + json.dumps(p, ensure_ascii=False) for p in paths] + ["---"]
+    lines = ["---", "paths:"] + ["  - " + globs.render(p) for p in paths] + ["---"]
     lines += ["# Agreed rules for {} (kept by never-say-it-twice)".format(", ".join(paths)), ""]
     lines += [line_for(r) for r in rules]
     return "\n".join(lines) + "\n"

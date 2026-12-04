@@ -108,13 +108,15 @@ Each case is tagged `[priority, layer]`.
 
 ## Scope
 - E70 [P0, scenario] A path rule shows up in its folder and nowhere else.
-- E71 [P1, unit] Edit or Write without a prior Read still gets the path rule.
+- E71 [P1, unit] Edit or Write without a prior Read still gets the path rule: a once-only preflight deny worded as information, before the write. After a Read there is none.
 - E72 [P1, unit] A path rule is injected at most once per session, and once per subagent.
 - E73 [P1, unit] A task rule shows up only on matching keywords.
 - E74 [P1, unit] A project-wide rule is in the `CLAUDE.md` section.
 - E75 [P1, scenario] Subagents get the same path rules and enforcement as the main session.
-- E76 [P1, unit] Path globs with spaces or `[` in folder names match correctly.
+- E76 [P1, unit] Path globs with spaces, `[`, `{` or `(` in folder names match correctly: literal in our matcher, backslash-escaped in single quotes in the rendered frontmatter.
 - E77 [P1, unit] A task rule never goes into `CLAUDE.md`; it's rendered into `.claude/nsit/task-rules.md` only.
+- E78 [P1, unit] Keyword matching has no false prefix matches: `deploy` doesn't match `dependency` or `redeploy`, `test` doesn't match `attest`, and stems under 4 letters match only whole words.
+- E79 [P1, unit] The trace (`NSIT_TRACE=1`) holds rule ids only, never rule text, prompts, commands or file names, and logs empty evaluations too.
 
 ## Enforcement
 - E80 [P1, unit] First break: a reminder as context only, never `allow`, so the permission prompt still shows.

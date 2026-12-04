@@ -105,7 +105,8 @@ class OtherScopesTest(RenderBase):
         self.add(rule("Never edit generated clients", "paths", paths=["src/api/**", "my docs/[draft]/*.md"]))
         path = os.path.join(self.root, ".claude", "rules", "nsit-src-api.md")
         text = self.read(path).decode()
-        self.assertTrue(text.startswith('---\npaths:\n  - "src/api/**"\n  - "my docs/[draft]/*.md"\n---\n'))
+        # E76: single quotes, literal [ ] escaped as the memory docs describe; spaces need nothing.
+        self.assertTrue(text.startswith("---\npaths:\n  - 'src/api/**'\n  - 'my docs/\\[draft\\]/*.md'\n---\n"), text)
         self.assertIn("- Never edit generated clients. Why: because.", text)
         self.assertFalse(os.path.exists(self.md), "path rules never go into CLAUDE.md")
 

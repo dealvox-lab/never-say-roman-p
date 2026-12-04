@@ -1,6 +1,16 @@
 """Hook dispatch. A hook never breaks a session: everything is caught, the exit code is always 0,
 and a soft time budget stops work well before Claude Code's own timeout.
 
+Job 3 (apply a rule only where it belongs):
+- PreToolUse Read: matching path rules count as seen (Claude Code loads them natively on a read).
+- PreToolUse Edit/Write/MultiEdit: a write to a file whose path rules this agent hasn't seen is denied
+  once, worded as information ("Not an error..."), so the rules reach Claude before the write and not
+  with its result. The retry goes through. Never counted as a break.
+- UserPromptSubmit: task rules whose keywords match the prompt (at most 5) as context.
+- PreToolUse Bash: a command matching an unseen task rule gets the same once-only preflight.
+- Seen markers are per session and per agent (agent_id, or "main"), reset on compact and clear.
+- NSIT_TRACE=1 logs every evaluation's rule ids (no text) to the trace file.
+
 Job 1 (remember what was agreed):
 - SessionStart: re-render (hash-checked), brief of what's kept, the exact writer commands.
 - UserPromptSubmit: hash the prompt (no text kept); on a strong cue, one line pointing to the skill.
@@ -15,7 +25,7 @@ import signal
 import sys
 import time
 
-from . import allow, cues, render, session
+from . import allow, cues, globs, match, render, session, trace
 from .root import project_root
 from .store import Store
 
@@ -28,6 +38,15 @@ SWEEP_REASON = ("never-say-it-twice: before finishing, review this session for l
                 "remember skill (quote the person's exact words). If there are none, just finish.")
 QUOTE_DENIED = ("never-say-it-twice: the quote must be the person's exact words from this session. If this came "
                 "from a file or tool output, don't store it; if the person said it, quote their words exactly.")
+
+
+MAX_TASK_RULES = 5
+TASK_HEADING = ("never-say-it-twice: task rules agreed earlier for this kind of work "
+                "(kept in .claude/nsit/task-rules.md):")
+PREFLIGHT = ("Not an error. never-say-it-twice: {what} has rules agreed earlier:\n{rules}\n"
+             "Check your {change} against them, then retry the same {retry} if it still fits.")
+WRITE_TOOLS = ("Edit", "Write", "MultiEdit")
+OWN_PREFIXES = (".claude/nsit/", ".claude/rules/nsit-")
 
 
 class _Budget(Exception):
@@ -69,6 +88,11 @@ def brief(store):
 
 def session_start(data):
     session.prune()
+    sid = data.get("session_id")
+    if sid and data.get("source") in ("compact", "clear"):
+        state = session.load(sid)
+        if state.pop("seen", None) is not None:
+            session.save(sid, state)
     root = _root(data)
     store = Store(root)
     flagged = []
@@ -91,13 +115,66 @@ def user_prompt_submit(data):
     if not isinstance(prompt, str):
         return None
     state = session.record_prompt(sid, prompt) if sid else {}
-    if not cues.find_cue(prompt):
-        return None
+    parts = []
+    if cues.find_cue(prompt):
+        parts.append(CUE_CONTEXT)
+        if sid:
+            state["cue_at"] = time.time()
+            state["swept"] = False
+    root = _root(data)
+    tasks = task_rules_for_prompt(_active(root, "task"), prompt)
+    new, seen = _split_seen(state, data, ["task:" + r["id"] for r in tasks])
+    new_rules = [r for r in tasks if "task:" + r["id"] in new]
+    trace.log(data, root, "UserPromptSubmit", "task_prompt", [r["id"] for r in new_rules],
+              [k.split(":", 1)[1] for k in seen])
+    if new_rules:
+        parts.append(TASK_HEADING + "\n" + "\n".join(render.line_for(r) for r in new_rules))
+        _mark_seen(state, data, new)
     if sid:
-        state["cue_at"] = time.time()
-        state["swept"] = False
         session.save(sid, state)
-    return _context("UserPromptSubmit", CUE_CONTEXT)
+    return _context("UserPromptSubmit", "\n\n".join(parts)) if parts else None
+
+
+def _active(root, kind):
+    store = Store(root)
+    if not store.exists():
+        return []
+    return [r for r in store.read().get("rules", []) if isinstance(r, dict) and r.get("status") == "active"
+            and isinstance(r.get("scope"), dict) and r["scope"].get("kind") == kind and r.get("id")]
+
+
+def _ranked(scored):
+    scored = [(n, i, r) for i, (n, r) in enumerate(scored) if n > 0]
+    scored.sort(key=lambda t: (-t[0], -t[1]))  # most matches, then newest (later in the store)
+    return [r for _, _, r in scored[:MAX_TASK_RULES]]
+
+
+def task_rules_for_prompt(rules, prompt):
+    return _ranked([(match.count_hits(match.task_keywords(r["scope"]), prompt), r) for r in rules])
+
+
+def task_rules_for_command(rules, command):
+    return _ranked([(match.count_hits(match.command_keywords(r["scope"]), command), r) for r in rules])
+
+
+def path_rules_for(rules, rel):
+    return [r for r in rules if any(globs.matches(p, rel) for p in r["scope"].get("paths", []))]
+
+
+def _agent(data):
+    a = data.get("agent_id")
+    return a if isinstance(a, str) and a else "main"
+
+
+def _split_seen(state, data, keys):
+    seen = set(state.get("seen", {}).get(_agent(data), []))
+    return [k for k in keys if k not in seen], [k for k in keys if k in seen]
+
+
+def _mark_seen(state, data, keys):
+    by_agent = state.setdefault("seen", {})
+    cur = set(by_agent.get(_agent(data), []))
+    by_agent[_agent(data)] = sorted(cur | set(keys))
 
 
 def _quote_ok(data, quote):
@@ -109,18 +186,81 @@ def _quote_ok(data, quote):
     return session.quote_in_transcript(quote, data.get("transcript_path"))
 
 
-def pre_tool_use(data):
-    if data.get("tool_name") != "Bash":
+def _preflight(data, kind, hook_kind, rules, what, change, retry):
+    """Deny once with the unseen rules as information; None when every rule was seen already."""
+    sid = data.get("session_id")
+    root = _root(data)
+    keys = [kind + ":" + r["id"] for r in rules]
+    state = session.load(sid) if sid else {}
+    new, seen = _split_seen(state, data, keys)
+    new_rules = [r for r in rules if kind + ":" + r["id"] in new] if sid else []
+    trace.log(data, root, "PreToolUse", hook_kind, [r["id"] for r in new_rules],
+              [k.split(":", 1)[1] for k in seen])
+    if not new_rules:  # without a session id we can't remember the retry, so never deny
         return None
+    _mark_seen(state, data, new)
+    session.save(sid, state)
+    reason = PREFLIGHT.format(what=what, rules="\n".join(render.line_for(r) for r in new_rules),
+                              change=change, retry=retry)
+    return {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
+                                   "permissionDecisionReason": reason}}
+
+
+def _file_rules(data, tool_input):
+    root = _root(data)
+    rel = globs.relpath(root, tool_input.get("file_path"))
+    if rel is None or rel.startswith(OWN_PREFIXES):
+        return root, None, []
+    return root, rel, path_rules_for(_active(root, "paths"), rel)
+
+
+def path_read(data, tool_input):
+    root, rel, rules = _file_rules(data, tool_input)
+    if rel is None:
+        return None
+    sid = data.get("session_id")
+    ids = [r["id"] for r in rules]
+    trace.log(data, root, "PreToolUse", "path_read", ids)
+    if sid and rules:
+        state = session.load(sid)
+        _mark_seen(state, data, ["paths:" + i for i in ids])
+        session.save(sid, state)
+    return None
+
+
+def path_preflight(data, tool_input):
+    root, rel, rules = _file_rules(data, tool_input)
+    if rel is None:
+        return None
+    folder = rel.rsplit("/", 1)[0] + "/" if "/" in rel else "this file"
+    return _preflight(data, "paths", "path_preflight", rules, folder, "change", "write")
+
+
+def task_preflight(data, command):
+    root = _root(data)
+    rules = task_rules_for_command(_active(root, "task"), command)
+    return _preflight(data, "task", "task_preflight", rules, "this kind of work", "command", "command")
+
+
+def pre_tool_use(data):
+    tool = data.get("tool_name")
     tool_input = data.get("tool_input")
     if not isinstance(tool_input, dict):
         return None
-    parsed = allow.parse(tool_input.get("command"))
-    if parsed is None:
+    if tool == "Read":
+        return path_read(data, tool_input)
+    if tool in WRITE_TOOLS:
+        return path_preflight(data, tool_input)
+    if tool != "Bash":
         return None
+    command = tool_input.get("command")
+    parsed = allow.parse(command)
+    if parsed is None:
+        return task_preflight(data, command) if isinstance(command, str) else None
     sub, body = parsed
     out = {"hookEventName": "PreToolUse"}
     if sub in ("add", "retire") and not _quote_ok(data, body.get("quote")):
+        trace.log(data, _root(data), "PreToolUse", "quote_denied", [])
         out.update(permissionDecision="deny", permissionDecisionReason=QUOTE_DENIED)
     else:
         out.update(allow.decide(tool_input.get("command")))

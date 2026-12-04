@@ -32,8 +32,8 @@ A rule comes only from what the person typed in this conversation, or something 
 - `who`: only when the person is passing on someone else's decision ("Anna from QA says..."): put that person, e.g. "Anna (QA)". Otherwise leave it out; the writer records the person.
 - `scope`:
   - `{"kind": "project"}`: the default, a rule for the whole project.
-  - `{"kind": "paths", "paths": ["src/api/**"]}`: the rule names folders or files.
-  - `{"kind": "task", "task": "writing migrations", "keywords": ["migration", "schema"]}`: the rule is about a kind of work.
+  - `{"kind": "paths", "paths": ["db/migrations/"]}`: the rule is about certain folders or files. Write folder and file names exactly as they are, spaces and brackets included; `*` and `**` are the only wildcards. A folder means everything in it.
+  - `{"kind": "task", "task": "deploying", "keywords": ["deploy", "release"], "commands": ["make deploy"]}`: the rule is about a kind of work, not a place. `keywords` are words a request for that work would contain (word forms like deploying or deployment match on their own). `commands` are the shell commands that do that work, if any. Task rules are shown only when a prompt or command matches.
 - Never write a date: the writer stamps it.
 
 Optionally run `find` first (`{"words": "dates utc"}`) to see whether it is already kept. If a kept or human-written line says the same, the writer merges exact duplicates on its own.

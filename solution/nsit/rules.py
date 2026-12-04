@@ -8,7 +8,7 @@ import re
 import subprocess
 import time
 
-from . import redact
+from . import globs, redact
 
 SCOPES = ("project", "paths", "task")
 MAX_TEXT = 300
@@ -51,7 +51,7 @@ def _strs(v):
     return [x.strip() for x in v if isinstance(x, str) and x.strip()]
 
 
-def parse_scope(raw):
+def parse_scope(raw, root=None):
     """(scope dict, None) or (None, reason)."""
     if raw is None:
         raw = {}
@@ -64,9 +64,16 @@ def parse_scope(raw):
         return None, "scope.kind must be one of: " + ", ".join(SCOPES)
     scope = {"kind": kind}
     if kind == "paths":
-        paths = _strs(raw.get("paths"))
-        if not paths:
+        given = _strs(raw.get("paths"))
+        if not given:
             return None, "scope.paths needs at least one path or glob"
+        paths = []
+        for g in given:
+            p = globs.normalise(g, root)
+            if p is None:
+                return None, "scope.paths must be paths inside the project (no '..')"
+            if p not in paths:
+                paths.append(p)
         scope["paths"] = paths
     if kind == "task":
         task = _str(raw.get("task"))
@@ -74,6 +81,7 @@ def parse_scope(raw):
             return None, "scope.task needs a short description of the task"
         scope["task"] = task
         scope["keywords"] = _strs(raw.get("keywords"))
+        scope["commands"] = _strs(raw.get("commands"))
     return scope, None
 
 
@@ -97,7 +105,7 @@ def add(store, data, root):
     problem = redact.check_record({"text": text, "enforce": data.get("enforce")})
     if problem:
         return False, problem
-    scope, err = parse_scope(data.get("scope"))
+    scope, err = parse_scope(data.get("scope"), root)
     if err:
         return False, "rejected: " + err
     why = _str(data.get("why")) or NOT_STATED

@@ -32,7 +32,7 @@ Pick the first that exists:
 
 | File | Holds |
 |---|---|
-| `rules.json` | Source of truth. Each rule has: `id`, `text`, `why`, `source {who, when, quote}`, `scope {paths, commands, keywords}`, `until`, `anchors`, `enforce {tool, pattern or glob, instead, example}`, `status`, `breaks`, `replaces`, `created_at_commit` |
+| `rules.json` | Source of truth. Each rule has: `id`, `text`, `why`, `source {who, when, quote}`, `scope {kind, paths | task, keywords, commands}`, `until`, `anchors`, `enforce {tool, pattern or glob, instead, example}`, `status`, `breaks`, `replaces`, `created_at_commit` |
 | `history.jsonl` | Append-only events: added, replaced, retired, flagged stale, broken, blocked, line replaced |
 | `pending.json` | Failure lessons (command, exit code and error type only, with an expiry) |
 | `render.json` | Hashes of what we last rendered, for the hand-edit check |
@@ -62,13 +62,21 @@ Example: ``- Run tests with `uv run pytest`, not `pytest`. Why: dependencies liv
 | Hook | Does | Job |
 |---|---|---|
 | SessionStart (startup, resume, clear, compact) | Re-renders if our section's hash matches; if it doesn't, flags the change and leaves the section alone. Evaluates conditions and anchors: retires rules whose condition is met, flags stale ones with evidence and the closest match. Injects a short brief | 2, 5 |
-| UserPromptSubmit | Hashes the prompt for the quote check (no text kept). Strong cues (the list in `nsit/cues.py`: always, never, from now on, we use, let's keep, until, remember, forget that, …; never a bare "don't") add one line pointing to the skill and flag the session for a sweep. Injects task rules whose keywords match | 1, 3 |
+| UserPromptSubmit | Hashes the prompt for the quote check (no text kept). Strong cues (the list in `nsit/cues.py`: always, never, from now on, we use, let's keep, until, remember, forget that, …; never a bare "don't") add one line pointing to the skill and flag the session for a sweep. Injects task rules whose keywords match (at most 5, under a heading naming `task-rules.md`), once per session per agent | 1, 3 |
 | PreToolUse Bash/Edit/Write | Re-checks `until` first; stale rules never block. **First break:** a reminder as context only, never `allow`. **Second break:** deny, with the rule, its source and what to do instead | 6 |
-| PreToolUse Edit/Write | Injects matching path rules, once per session per rule. Denies direct edits to our section, store and rule files, with a pointer to the skill. The human part of `CLAUDE.md` stays editable | 3, 5 |
+| PreToolUse Read | Marks matching path rules as seen: Claude Code loads them natively on a read | 3 |
+| PreToolUse Edit/Write/MultiEdit | **Path preflight:** a write to a file whose path rules this agent hasn't seen is denied once, worded as information ("Not an error. … has rules agreed earlier: … Check your change against them, then retry the same write if it still fits."). The retry goes through. Never counted as a break. Denies direct edits to our section, store and rule files, with a pointer to the skill. The human part of `CLAUDE.md` stays editable | 3, 5 |
+| PreToolUse Bash (task) | **Task preflight:** a command matching an unseen task rule's `commands` (or keywords) gets the same once-only preflight. Our own writer commands are never matched | 3 |
 | PostToolUseFailure Bash | Only failures with a clear signature (command not found, module missing, no such file or script) become a pending lesson | 4 |
 | Stop | If the session had a cue or a pending lesson: blocks once (respecting `stop_hook_active`) so Claude can do two things. (1) Pair each failure with its fix ("use X, not Y", with the reason). (2) Sweep for agreements, including ones Claude proposed and the person confirmed | 1, 4 |
 
 PreToolUse fires for subagents' tool calls as well, so subagents get the same path rules and enforcement as the main session.
+
+**Why a preflight and not context.** Claude Code loads a path rule natively when Claude reads, edits or writes a matching file, and a PreToolUse `additionalContext` also arrives with the tool result. Either way, a write made without reading first reaches Claude's context only after the write. A one-time deny is the only way the rule is in front of Claude before the first write. "Seen" is kept per session and per agent (`agent_id`, or `main`) in the session file, and reset on compact and clear.
+
+**Matching.** Path globs: `*`, `?` and `**` are wildcards; every other character, spaces and `[ ] { } ( )` included, is literal. A plain folder is stored as `folder/**`, and a pattern without `/` matches the file name at any depth. The rendered frontmatter single-quotes each pattern and backslash-escapes those literal characters, as the memory docs describe (`'photos \[2024/**'`). Task keywords: words are matched from the start of a word after stripping one common suffix (deploy, deploying, deployment), and stems under 4 letters must match whole, so `test` never matches `attest` and `deploy` never matches `dependency`.
+
+**Trace (tests only).** With `NSIT_TRACE=1`, every evaluation appends one line to `$TMPDIR/nsit-<uid>/trace.jsonl` (mode 0600): time, project root, session, agent, hook, tool, kind (`path_read`, `path_preflight`, `task_prompt`, `task_preflight`, `quote_denied`), the rule ids injected and the ids already seen. Ids only, never text. Empty evaluations are logged too, so scenarios can prove absence.
 
 The `remember` skill searches the instruction files for an existing line on the same topic, human-written lines included, and passes it as a replacement target. The CLI can replace one exact human-written line (job 5).
 
