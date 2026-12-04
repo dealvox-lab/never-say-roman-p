@@ -1,11 +1,11 @@
 {
-  "name": "never-say-it-twice",
-  "owner": { "name": "Your name" },
+  "name": "never-say-it-twice-rp",
+  "owner": { "name": "roman-pikliaev" },
   "plugins": [
     {
-      "name": "never-say-it-twice",
+      "name": "never-say-it-twice-rp",
       "source": "./solution",
-      "description": "My entry for the Never say it twice challenge."
+      "description": "A project memory for Claude Code: learns rules as you work, retires them when they stop being true, and enforces them where they apply."
     }
   ]
 }
