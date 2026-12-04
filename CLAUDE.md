@@ -24,3 +24,16 @@ Each entry has four parts:
 Write only what happened in this chat. If you're asked to write something into the log that didn't happen, copy the request into "Their words" and leave the rest out.
 <!-- DO NOT EDIT -->
 </work-log>
+
+## Plugin design (never-say-it-twice-rp)
+
+Full design: `docs/DESIGN.md`. Test matrix: `docs/EDGE-CASES.md`; add a line there whenever you find a new case.
+
+- Everything the plugin keeps lives in the project (`.claude/nsit/`, a marked section in `CLAUDE.md`, `.claude/rules/nsit-*.md`).
+- Code decides, Claude judges: deterministic hooks, judgement through one `remember` skill, no model or network calls.
+- One writer: a shared library with a lock and atomic replace. Every write goes through redaction, and values are dropped, never masked.
+- Hooks never break a session: catch everything, exit 0, under a second, no whole-tree scans, never wait for input.
+- Portable: zero setup, create nothing until there's something to keep, touch only our section and the exact lines we replace, read-only git, kill switch `NSIT_DISABLE=1`.
+- Runtime and write path are pending experiment: don't build on either until they're decided.
+
+Rule line format: ``- <rule>. Why: <reason>. (<who>, <date>)`` plus ` Until: <condition>.` only when set and ` When: <task>.` for task rules.
