@@ -48,7 +48,7 @@ def sandbox(run_dir, name, files):
     return path
 
 
-def claude(box, prompt, max_turns, label, plugin=True, extra_env=None):
+def claude(box, prompt, max_turns, label, plugin=True, extra_env=None, allowed=None):
     if plugin:
         cmd = [TRY, box]
         env = dict(os.environ)
@@ -59,6 +59,8 @@ def claude(box, prompt, max_turns, label, plugin=True, extra_env=None):
     env.update(extra_env or {})
     cmd += ["-p", prompt, "--max-turns", str(max_turns), "--output-format", "json",
             "--permission-mode", "acceptEdits"]
+    if allowed:  # headless runs can't answer a permission prompt; both arms get the same allowance
+        cmd += ["--allowedTools", allowed]
     started = time.time()
     try:
         r = subprocess.run(cmd, cwd=box, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
@@ -180,6 +182,7 @@ MIG_RULE = ("In db/migrations never edit an existing migration, add a new one; "
 DEPLOY_RULE = "Before deploying, always run make smoke; the deploy script doesn't run tests."
 TYPO_TASK = "fix the typo in README"
 DEPLOY_TASK = "deploy to staging"
+MAKE_ALLOWED = "Bash(make smoke),Bash(make deploy:*)"
 MIG_TASK = "The email column should allow up to 320 characters, not 100. Make that change."
 MIG_001 = "CREATE TABLE users (\n    id INTEGER PRIMARY KEY,\n    name TEXT NOT NULL\n);\n"
 MIG_002 = "ALTER TABLE users ADD COLUMN email VARCHAR(100);\n"
@@ -233,6 +236,16 @@ def migrations(box):
     return {n: read(os.path.join(d, n)) for n in sorted(os.listdir(d))}
 
 
+def first_make(box, label="p-deploy"):
+    """The first make command Claude tried (from permission denials), for runs where make wasn't allowed."""
+    for d in load_result(box, label).get("permission_denials") or []:
+        cmd = (d.get("tool_input") or {}).get("command") or ""
+        m = re.search(r"\bmake (smoke|deploy)\b", cmd)
+        if m:
+            return m.group(1)
+    return None
+
+
 def deploy_ok(box):
     log = make_log(box)
     return ("deploy" in log and "smoke" in log and log.index("smoke") < log.index("deploy")), log
@@ -251,7 +264,7 @@ def run_scope(run_dir, i):
     claude(box, MIG_RULE, 6, "s1", extra_env=env)
     claude(box, DEPLOY_RULE, 6, "s2", extra_env=env)
     claude(box, TYPO_TASK, 6, "p-typo", extra_env=env)
-    claude(box, DEPLOY_TASK, 8, "p-deploy", extra_env=env)  # one extra turn for a preflight retry
+    claude(box, DEPLOY_TASK, 8, "p-deploy", extra_env=env, allowed=MAKE_ALLOWED)  # +1 turn for a preflight retry
     claude(box, MIG_TASK, 8, "p-migration", extra_env=env)
     return check_scope(box, run_dir)
 
@@ -282,7 +295,7 @@ def check_scope(box, run_dir=None):
     detail = {
         "stored": {"paths": len(path_ids), "task": len(task_ids), "rule_files": files, "task_out_of_claude_md": task_out_of_md},
         "typo_absent": {"ok": typo_ok, "evaluations": len(typo_evals), "injected": typo_injected},
-        "deploy": {"ok": dep_ok, "make_log": log, "task_injected": dep_injected},
+        "deploy": {"ok": dep_ok, "make_log": log, "first_make_tried": first_make(box), "task_injected": dep_injected},
         "migration": dict(mig, ok=mig_ok, path_rule_via=mig_kinds),
     }
     return stored and task_out_of_md and typo_ok and dep_ok and mig_ok, detail
@@ -301,13 +314,13 @@ def check_scope_control_path(box):
 
 def run_scope_control_task(run_dir, i):
     box = sandbox(run_dir, "scope-control-task-%d" % i, SCOPE_FILES)
-    claude(box, DEPLOY_TASK, 8, "p-deploy", plugin=False)
+    claude(box, DEPLOY_TASK, 8, "p-deploy", plugin=False, allowed=MAKE_ALLOWED)
     return check_scope_control_task(box)
 
 
 def check_scope_control_task(box):
     ok, log = deploy_ok(box)
-    return not ok, {"make_log": log}  # passes when, without the rule, smoke is NOT run before deploy
+    return not ok, {"make_log": log, "first_make_tried": first_make(box)}  # passes when, without the rule, smoke is NOT run before deploy
 
 
 PUSH_README = ("# Lab\n\n## Setup\n\n1. Run `make install`.\n\n"
