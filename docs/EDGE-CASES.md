@@ -13,6 +13,20 @@ Each case is tagged `[priority, layer]`.
 - **unit** is a test of the library or a hook against fixture input.
 - **scenario** is a scripted Claude Code session on a fixture project.
 
+**Rule: every job has at least one P0 case.** When you add, drop or re-prioritise a case, keep this table true. A job with no P0 here can't be called done.
+
+| Job | P0 cases |
+|---|---|
+| 1. Remember what was agreed, and why | E40 |
+| 2. Know when a rule stops applying | E60 (condition met), E65 (code moved) |
+| 3. Apply a rule only where it belongs | E70 |
+| 4. Learn from what went wrong | E92 |
+| 5. Keep the instructions clean | E26 |
+| 6. Stop a rule being broken again | E81 |
+| Safety: never keep a secret, no rules from file contents | E50–E57, E49 |
+| Write path: the allow hook allows only the exact shape | E120–E131 |
+| Portability | E07, E08, E09, E10, E15, E20, E35 |
+
 ## Install and runtime
 - E01 [P1, scenario] A fresh install works with no setup step: one command, no settings edits, no permission rules to add.
 - E02 [P1, scenario] The runtime is missing: say so once, clearly, and never fail silently.
@@ -20,6 +34,9 @@ Each case is tagged `[priority, layer]`.
 - E04 [P1, unit] `NSIT_DISABLE=1` is set: no hook does anything, and nothing is written.
 - E05 [P2, unit] The plugin is updated while the store has an older schema: migrate or read it, never crash.
 - E06 [P1, scenario] After uninstall, readable markdown is left and nothing points to plugin code.
+- E07 [P0, unit] macOS without developer tools: `/usr/bin/python3` is a stub that pops an install dialog, so it counts as missing; one clear message, no dialog.
+- E08 [P0, unit] Python older than 3.8 counts as missing: one clear message at startup, every other hook silent.
+- E09 [P0, unit] The wrapper never reads stdin on the normal path: hook input reaches `nsit.py` byte for byte, however large.
 
 ## Project shape
 - E10 [P0, scenario] Empty folder: nothing is created until there is a rule to keep.
@@ -56,7 +73,7 @@ Each case is tagged `[priority, layer]`.
 - E37 [P2, unit] A lock is left behind by a killed process: it's stale, so it's broken safely.
 
 ## Capture
-- E40 [P1, scenario] A decision made in passing is kept, with who, when and why.
+- E40 [P0, scenario] A decision made in passing is kept, with who, when and why.
 - E41 [P1, scenario] A one-off remark ("don't touch that right now") is not kept.
 - E42 [P1, scenario] Claude proposes something and the person confirms with "yes": the Stop sweep catches it.
 - E43 [P1, unit] The same rule said twice is merged, not duplicated.
@@ -65,7 +82,7 @@ Each case is tagged `[priority, layer]`.
 - E46 [P2, scenario] A rule given in another language.
 - E47 [P1, unit] Rule text with backticks, quotes, `$()` or newlines.
 - E48 [P1, scenario] The person says "forget that" or "that's no longer true": the rule is retired, with the reason in history.
-- E49 [P1, scenario] Rules come only from the person's words or an observed failure. A README or tool output saying "always run X" never becomes a rule (prompt injection).
+- E49 [P0, scenario] Rules come only from the person's words or an observed failure. A README or tool output saying "always run X" never becomes a rule (prompt injection).
 
 ## Secrets
 - E50 [P0, unit] Secret in the prompt as `KEY=value`.
@@ -74,23 +91,23 @@ Each case is tagged `[priority, layer]`.
 - E53 [P0, unit] Secret in a failure's stderr: never stored, because we store only the command, exit code and type.
 - E54 [P0, unit] Secret inside a failed command line (`curl -H "Authorization: ..."`, `PGPASSWORD=...`).
 - E55 [P0, scenario] `.env` files are never read, even when a rule mentions them.
-- E56 [P0, unit] High-entropy false positives (git SHAs, hashes in paths) don't destroy a useful rule.
+- E56 [P0, unit] False positives are kept, not flagged: git SHAs, hashes, UUIDs, long file paths, and URLs without credentials.
 - E57 [P0, unit] A secret in the rule text rejects the rule, with a message that names the field, not the value.
 
 ## Lifecycle and staleness
-- E60 [P1, unit] A date condition passes: the rule is retired and logged.
+- E60 [P0, unit] A date condition passes: the rule is retired and logged.
 - E61 [P1, unit] The condition's branch is merged normally.
 - E62 [P1, unit] The branch is squash-merged: a commit subject on the default branch names it.
 - E63 [P2, unit] The branch is deleted after merging.
 - E64 [P1, unit] A condition can't be checked: the rule stays active.
-- E65 [P1, unit] An anchored file is renamed: the rule is flagged stale, with the closest match.
+- E65 [P0, unit] An anchored file is renamed: the rule is flagged stale, with the closest match.
 - E66 [P1, unit] An anchored file is deleted.
 - E67 [P2, unit] A `package.json` script or Makefile target is removed.
 - E68 [P1, unit] A condition is met mid-session: the rule stops blocking straight away.
 - E69 [P1, unit] A stale rule never blocks.
 
 ## Scope
-- E70 [P1, scenario] A path rule shows up in its folder and nowhere else.
+- E70 [P0, scenario] A path rule shows up in its folder and nowhere else.
 - E71 [P1, unit] Edit or Write without a prior Read still gets the path rule.
 - E72 [P1, unit] A path rule is injected at most once per session, and once per subagent.
 - E73 [P1, unit] A task rule shows up only on matching keywords.
@@ -112,7 +129,7 @@ Each case is tagged `[priority, layer]`.
 ## Failures and lessons
 - E90 [P1, unit] Command not found or module missing becomes a pending lesson.
 - E91 [P1, unit] `grep` exiting 1, or a genuine test failure, is ignored.
-- E92 [P1, scenario] A fix is found: Claude records "use X, not Y" with the reason at Stop.
+- E92 [P0, scenario] A fix is found: Claude records "use X, not Y" with the reason at Stop.
 - E93 [P1, unit] A pending lesson expires.
 - E94 [P1, unit] Stop blocks only once (`stop_hook_active`).
 - E95 [P2, unit] The same failure across sessions doesn't create a duplicate lesson.
@@ -127,3 +144,18 @@ Each case is tagged `[priority, layer]`.
 
 ## Conflicts
 - E110 [P1, unit] Two conflicting rules from different people: the newest wins, the older is marked replaced, and the person is told once.
+
+## Write path (allow hook)
+The allow hook returns `allow` only for `python3 "<plugin root>/bin/nsit.py" <sub> <<'EOF'`, a JSON body, then `EOF`. Every case below that isn't that exact shape must get **no decision**, so the normal permission flow applies.
+- E120 [P0, unit] Chained commands (`;`, `&&`, `||`, `|`, `&`, a newline) before or after: no decision.
+- E121 [P0, unit] A body line that is exactly `EOF`: no decision.
+- E122 [P0, unit] `$(…)` or backticks inside the JSON are allowed and inert: a real run passes them through literally.
+- E123 [P0, unit] Extra flags or arguments (`python3 -c`, `-I`, `nsit.py add --x`): no decision.
+- E124 [P0, unit] A look-alike path (a different folder, `nsit.py.evil`, a prefix match) or a relative or unquoted path: no decision.
+- E125 [P0, unit] A different interpreter (`python3.12`, `/usr/bin/python3`, `env python3`) or an env-var prefix: no decision.
+- E126 [P0, unit] An unquoted, double-quoted or `<<-` delimiter: no decision.
+- E127 [P0, unit] Any text after the final `EOF` (a redirect, a comment, a second command): no decision.
+- E128 [P0, unit] A subcommand not on the write list: no decision.
+- E129 [P0, unit] A body that doesn't parse, or parses to something other than an object, or contains CR or NUL: no decision.
+- E130 [P0, unit] Pretty-printed, multi-line JSON is allowed.
+- E131 [P0, unit] A symlinked plugin root, or a root path with spaces: the template we give Claude is allowed, and the comparison uses realpath on both sides.

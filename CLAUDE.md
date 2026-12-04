@@ -39,8 +39,8 @@ Full design: `docs/DESIGN.md`. Test matrix: `docs/EDGE-CASES.md`; add a line the
 - One writer: a shared library with a lock and atomic replace. Every write goes through redaction, and values are dropped, never masked.
 - Hooks never break a session: catch everything, exit 0, under a second, no whole-tree scans, never wait for input.
 - Portable: zero setup, create nothing until there's something to keep, touch only our section and the exact lines we replace, read-only git, kill switch `NSIT_DISABLE=1`.
-- Runtime and write path are pending experiment: don't build on either until they're decided.
+- Runtime: Python 3.8+ command hooks through `hooks/run.sh`; write path: Bash `nsit.py` plus an exact-shape allow hook (see `docs/DESIGN.md`, Allow hook). Tests: `python3 -m unittest discover -s tests`.
 
 Rule line format: ``- <rule>. Why: <reason>. (<who>, <date>)`` plus ` Until: <condition>.` only when set and ` When: <task>.` for task rules (in `task-rules.md` only).
 
-Edge-case priorities: P0 must pass before a job counts as done, P1 before hand-in, P2 nice to have.
+Edge-case priorities: P0 must pass before a job counts as done, P1 before hand-in, P2 nice to have. Every job has at least one P0 case; keep the table at the top of `docs/EDGE-CASES.md` true.

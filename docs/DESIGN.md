@@ -2,7 +2,7 @@
 
 A Claude Code plugin that gives Claude a project memory: it keeps what was agreed, ends rules when they stop applying, brings each rule up only where it belongs, learns from failures, keeps the instruction files clean, and blocks a rule that keeps getting broken. **It never keeps a secret.**
 
-Status: agreed design, nothing built yet. Items marked **pending experiment** are open until we've tested them.
+Status: agreed design; runtime and write path decided (see Decided). The skeleton is being built in `solution/`.
 
 ## Principles
 
@@ -115,12 +115,61 @@ Values are **dropped, never masked**. A secret in the rule text or the enforce f
 | `status` | What's kept and whether the plugin is healthy |
 | `hook <event>` | Hook entry point |
 
-## Pending experiment
-
-- **Runtime:** Python 3 command hooks (standard library only), or a mod (JavaScript hooks inside Claude Code 2.1.287 or later).
-- **Write path:** how the skill reaches the writer without a permission prompt, in interactive and headless runs.
-- **Reminder effect:** whether a context-only reminder at the first break changes Claude's next move.
-
 ## Decided
 
-Task rules never go into `CLAUDE.md` (see Storage). This keeps job 3 honest: a task rule is in context only when the task matches.
+- **Runtime: Python 3.8+ command hooks**, standard library only. See [experiments/runtime.md](experiments/runtime.md). It's the simplest option, it worked headless and interactive with no prompt, and it uses no early-access API.
+- **Write path: Bash `nsit.py` plus an exact-shape allow hook** (below). Mods are not in the core.
+- **Reminder effect:** a context-only reminder changed Claude's next move in the experiment (one run per runtime).
+- **Task rules never go into `CLAUDE.md`** (see Storage). This keeps job 3 honest: a task rule is in context only when the task matches.
+
+## Allow hook
+
+The most security-sensitive code in the plugin. It returns `allow` for exactly this shape, and gives **no decision** for anything else, so the normal permission flow applies:
+
+```
+python3 "<plugin root>/bin/nsit.py" <sub> <<'EOF'
+<JSON body, one or more lines>
+EOF
+```
+
+- **`<sub>`** comes from the write list: `add`, `retire`, `replace-line`, `lesson`.
+- **The path** is absolute and double-quoted. Its realpath must equal the realpath of the plugin root plus `/bin/nsit.py`.
+  - The plugin root comes from `CLAUDE_PLUGIN_ROOT` through one function, `paths.plugin_root()`.
+  - The command template Claude is given comes from that same function.
+- **The body** is every line between the opening line and the final `EOF`.
+  - No body line is exactly `EOF`.
+  - The body parses with `json.loads` to an object.
+  - No CR or NUL anywhere.
+  - After the final `EOF`, at most one newline.
+- The quoted delimiter `'EOF'` makes `$(…)` and backticks in the body inert.
+
+## Wrapper
+
+Every hook runs as `sh "${CLAUDE_PLUGIN_ROOT}/hooks/run.sh" <Event>`. It's POSIX sh.
+
+1. `NSIT_DISABLE=1` exits 0.
+2. Python counts as missing when either holds:
+   - `command -v python3` finds nothing;
+   - on macOS, it is `/usr/bin/python3` and `xcode-select -p` fails. That's the stub that would pop an install dialog.
+3. On SessionStart, a version probe also treats Python older than 3.8 as missing.
+4. **Normal path:** the wrapper `exec`s python with stdin untouched; it never reads it.
+5. **Missing branch:** it reads stdin only to see whether this is a SessionStart with source `startup`. If so, it prints one `systemMessage` saying the plugin is inactive and how to fix it. Every other hook exits 0 silently.
+
+PreToolUse has a 5-second timeout, because a hang there blocks the session; the other hooks have 10 seconds.
+
+## Layout
+
+```
+solution/
+  .claude-plugin/plugin.json
+  hooks/hooks.json      every event → hooks/run.sh <Event>
+  hooks/run.sh          POSIX sh wrapper
+  bin/nsit.py           CLI entry (version guard, then nsit.cli)
+  nsit/                 cli, hooks, paths, root, store, redact, failures, allow
+  skills/remember/      (job 1)
+tests/                  repo root, python3 -m unittest discover -s tests
+```
+
+## Extensions (later)
+
+- **An optional mod pane showing what the plugin kept.** It's for people to look at only: nothing may depend on it, and the plugin works the same without mods.
