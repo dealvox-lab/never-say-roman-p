@@ -99,6 +99,26 @@ class Store(object):
             self._atomic_write(self.rules_path, json.dumps(redact.scrub_obj(new), indent=2, ensure_ascii=False) + "\n")
             return new
 
+    def read_json(self, name):
+        """A small JSON object kept next to rules.json (breaks.json, pending.json). Missing or bad reads as {}."""
+        try:
+            with open(os.path.join(self.dir, name), "r", encoding="utf-8") as f:
+                data = json.load(f)
+        except (OSError, ValueError, UnicodeDecodeError):
+            return {}
+        return data if isinstance(data, dict) else {}
+
+    def update_json(self, name, fn, timeout=2.0):
+        """Locked read-modify-write of one of those files. fn(data) returns the new data (None keeps it)."""
+        with self.lock(timeout):
+            data = self.read_json(name)
+            new = fn(data)
+            if new is None:
+                return data
+            self._atomic_write(os.path.join(self.dir, name),
+                               json.dumps(redact.scrub_obj(new), indent=2, ensure_ascii=False) + "\n")
+            return new
+
     def append_history(self, event, timeout=2.0):
         rec = dict(event)
         rec.setdefault("at", time.strftime("%Y-%m-%dT%H:%M:%S%z"))

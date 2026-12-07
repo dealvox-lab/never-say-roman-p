@@ -94,22 +94,32 @@ def add(store, data, root):
     """Returns (ok, message). Message: 'added <id>', 'merged into <id>' or 'rejected: <reason>'."""
     if not isinstance(data, dict):
         return False, "rejected: expected a JSON object"
+    quote = _str(data.get("quote"))
+    if not quote:
+        return False, "rejected: quote (the person's own words) is required"
+    who = _str(data.get("who")) or git_user(root) or "the user"
+    return _add(store, root, data, {"who": who, "date": today(), "quote": quote})
+
+
+def _add(store, root, data, source, anchors=None):
+    from . import enforce  # enforce imports written, which imports this module
     text = _str(data.get("text"))
     if not text or "\n" in text:
         return False, "rejected: text must be one non-empty line"
     if len(text) > MAX_TEXT:
         return False, "rejected: text is longer than {} characters; make it one short imperative line".format(MAX_TEXT)
-    quote = _str(data.get("quote"))
-    if not quote:
-        return False, "rejected: quote (the person's own words) is required"
     problem = redact.check_record({"text": text, "enforce": data.get("enforce")})
     if problem:
         return False, problem
     scope, err = parse_scope(data.get("scope"), root)
     if err:
         return False, "rejected: " + err
+    spec = None
+    if data.get("enforce") is not None:
+        spec, err = enforce.validate(data.get("enforce"), root)
+        if err:
+            return False, "rejected: " + err
     why = _str(data.get("why")) or NOT_STATED
-    who = _str(data.get("who")) or git_user(root) or "the user"
     key = dup_key(text, scope)
     result = {}
 
@@ -118,20 +128,25 @@ def add(store, data, root):
         for r in rules:
             if r.get("status") == "active" and dup_key(r.get("text", ""), r.get("scope", {})) == key:
                 result["merged"] = r["id"]
+                if spec and not r.get("enforce"):
+                    r["enforce"] = spec
+                    result["enforce_added"] = True
                 return d
         rid = _new_id({r.get("id") for r in rules})
-        rules.append({
-            "id": rid, "text": text, "why": why, "scope": scope, "status": "active",
-            "source": {"who": who, "date": today(), "quote": quote},
-        })
+        rule = {"id": rid, "text": text, "why": why, "scope": scope, "status": "active", "source": source}
+        if spec:
+            rule["enforce"] = spec
+        if anchors:
+            rule["anchors"] = anchors
+        rules.append(rule)
         result["added"] = rid
         return d
 
     store.update(change)
     if "merged" in result:
         store.append_history({"event": "merged", "id": result["merged"], "text": text})
-        return True, "merged into " + result["merged"]
-    store.append_history({"event": "added", "id": result["added"], "text": text, "who": who})
+        return True, "merged into " + result["merged"] + ("; enforce added" if result.get("enforce_added") else "")
+    store.append_history({"event": "added", "id": result["added"], "text": text, "who": source["who"]})
     return True, "added " + result["added"]
 
 

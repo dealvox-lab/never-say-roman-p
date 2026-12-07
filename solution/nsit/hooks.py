@@ -18,6 +18,8 @@ Job 1 (remember what was agreed):
 - PreToolUse: allow the writer's exact shape, but deny add/retire whose quote isn't the person's
   own words from this session (E49).
 - Stop: if a cue was seen and nothing was stored since, block once for a sweep.
+Job 6 (stop a rule being broken again), in enforce.py: PreToolUse checks Bash and writes against
+kept rules with enforce and enforceable human lines (written.py); UserPromptSubmit counts corrections.
 Still no-ops: PostToolUse, PostToolUseFailure, SubagentStart.
 """
 import json
@@ -26,7 +28,7 @@ import signal
 import sys
 import time
 
-from . import allow, cues, globs, match, render, session, trace
+from . import allow, cues, enforce, globs, match, render, session, trace
 from .root import project_root
 from .store import Store
 
@@ -97,6 +99,7 @@ def session_start(data):
     root = _root(data)
     store = Store(root)
     flagged = []
+    enforce.cache_written(data, root)
     if store.exists():
         flagged = render.render(store, root, allow_create=False)["flagged"]
     lines = ["never-say-it-twice (project memory): " + brief(store) + "."]
@@ -123,6 +126,16 @@ def user_prompt_submit(data):
             state["cue_at"] = time.time()
             state["swept"] = False
     root = _root(data)
+    if sid:
+        session.save(sid, state)  # correction() may cache written rules in the same file
+    corrected, _ = enforce.correction(data, root, prompt)
+    if sid:
+        state = session.load(sid)
+    if corrected:
+        parts.append(corrected)
+        if sid:  # a correction is a cue too: the Stop sweep gives Claude a chance to store enforce
+            state["cue_at"] = time.time()
+            state["swept"] = False
     tasks = task_rules_for_prompt(_active(root, "task"), prompt)
     new, seen = _split_seen(state, data, ["task:" + r["id"] for r in tasks])
     new_rules = [r for r in tasks if "task:" + r["id"] in new]
@@ -252,13 +265,15 @@ def pre_tool_use(data):
     if tool == "Read":
         return path_read(data, tool_input)
     if tool in WRITE_TOOLS:
-        return path_preflight(data, tool_input)
+        return enforce.check(data, _root(data), "Write", tool_input, lambda: path_preflight(data, tool_input))
     if tool != "Bash":
         return None
     command = tool_input.get("command")
     parsed = allow.parse(command)
     if parsed is None:
-        return task_preflight(data, command) if isinstance(command, str) else None
+        if not isinstance(command, str):
+            return None
+        return enforce.check(data, _root(data), "Bash", tool_input, lambda: task_preflight(data, command))
     sub, body = parsed
     out = {"hookEventName": "PreToolUse"}
     if sub in ("add", "retire") and not _quote_ok(data, body.get("quote")):
@@ -269,25 +284,31 @@ def pre_tool_use(data):
     return {"hookSpecificOutput": out}
 
 
+def _sweep_due(data, sid):
+    state = session.load(sid)
+    cue_at = state.get("cue_at")
+    if not cue_at or state.get("swept"):
+        return False
+    try:
+        if os.path.getmtime(Store(_root(data)).history_path) >= cue_at:
+            return False
+    except OSError:
+        pass
+    state["swept"] = True
+    session.save(sid, state)
+    return True
+
+
 def stop(data):
     if data.get("stop_hook_active"):
         return None
     sid = data.get("session_id")
     if not sid:
         return None
-    state = session.load(sid)
-    cue_at = state.get("cue_at")
-    if not cue_at or state.get("swept"):
-        return None
-    hist = Store(_root(data)).history_path
-    try:
-        if os.path.getmtime(hist) >= cue_at:
-            return None
-    except OSError:
-        pass
-    state["swept"] = True
-    session.save(sid, state)
-    return {"decision": "block", "reason": SWEEP_REASON}
+    reasons = []
+    if _sweep_due(data, sid):
+        reasons.append(SWEEP_REASON)
+    return {"decision": "block", "reason": "\n\n".join(reasons)} if reasons else None
 
 
 def _noop(data):
