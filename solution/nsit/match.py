@@ -123,6 +123,7 @@ def _runs_one(rule, argv):
     want = rule.split()
     if not want:
         return False
+    want = want[:1] + [w for w in want[1:] if not w.startswith("-")]  # options compare like the line's
     prog = _prog(argv[0])
     if prog in _SHELLS and "-c" in argv[1:-1]:  # bash -c "make deploy"
         return runs(rule, argv[argv.index("-c", 1) + 1])

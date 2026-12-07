@@ -20,7 +20,9 @@ Job 1 (remember what was agreed):
 - Stop: if a cue was seen and nothing was stored since, block once for a sweep.
 Job 6 (stop a rule being broken again), in enforce.py: PreToolUse checks Bash and writes against
 kept rules with enforce and enforceable human lines (written.py); UserPromptSubmit counts corrections.
-Still no-ops: PostToolUse, PostToolUseFailure, SubagentStart.
+Job 4 (learn from what went wrong), in lessons.py: PostToolUseFailure records lessons, PostToolUse
+fix candidates, Stop asks to settle them, SessionStart expires old ones.
+Still a no-op: SubagentStart.
 """
 import json
 import os
@@ -28,7 +30,7 @@ import signal
 import sys
 import time
 
-from . import allow, cues, enforce, globs, match, render, session, trace
+from . import allow, cues, enforce, globs, lessons, match, render, session, trace
 from .root import project_root
 from .store import Store
 
@@ -49,6 +51,8 @@ TASK_HEADING = ("never-say-it-twice: task rules agreed earlier for this kind of 
 PREFLIGHT = ("Not an error. never-say-it-twice: {what} has rules agreed earlier:\n{rules}\n"
              "Check your {change} against them, then retry the same {retry} if it still fits.")
 WRITE_TOOLS = ("Edit", "Write", "MultiEdit")
+LESSON_DENIED = ("never-say-it-twice: no pending lesson {}. Run the lesson writer with {{\"action\": \"list\"}} "
+                 "to see the pending ones; a lesson can only be resolved or dismissed by its id.")
 OWN_PREFIXES = (".claude/nsit/", ".claude/rules/nsit-")
 
 
@@ -99,6 +103,7 @@ def session_start(data):
     root = _root(data)
     store = Store(root)
     flagged = []
+    lessons.expire(data, root)
     enforce.cache_written(data, root)
     if store.exists():
         flagged = render.render(store, root, allow_create=False)["flagged"]
@@ -279,9 +284,19 @@ def pre_tool_use(data):
     if sub in ("add", "retire") and not _quote_ok(data, body.get("quote")):
         trace.log(data, _root(data), "PreToolUse", "quote_denied", [])
         out.update(permissionDecision="deny", permissionDecisionReason=QUOTE_DENIED)
+    elif sub == "lesson" and not _lesson_ok(data, body):
+        trace.log(data, _root(data), "PreToolUse", "lesson_denied", [])
+        out.update(permissionDecision="deny", permissionDecisionReason=LESSON_DENIED.format(body.get("id")))
     else:
         out.update(allow.decide(tool_input.get("command")))
     return {"hookSpecificOutput": out}
+
+
+def _lesson_ok(data, body):
+    """`lesson list` always; resolve and dismiss only for a pending lesson that really exists. No quote."""
+    if body.get("action") == "list":
+        return True
+    return body.get("action") in ("resolve", "dismiss") and lessons.exists(_root(data), body.get("id"))
 
 
 def _sweep_due(data, sid):
@@ -306,9 +321,20 @@ def stop(data):
     if not sid:
         return None
     reasons = []
+    lesson_text = lessons.stop_reason(data, _root(data))
+    if lesson_text:
+        reasons.append(lesson_text)
     if _sweep_due(data, sid):
         reasons.append(SWEEP_REASON)
     return {"decision": "block", "reason": "\n\n".join(reasons)} if reasons else None
+
+
+def post_tool_use(data):
+    return lessons.record_success(data, _root(data))
+
+
+def post_tool_use_failure(data):
+    return lessons.record_failure(data, _root(data))
 
 
 def _noop(data):
@@ -319,8 +345,8 @@ HANDLERS = {
     "SessionStart": session_start,
     "UserPromptSubmit": user_prompt_submit,
     "PreToolUse": pre_tool_use,
-    "PostToolUse": _noop,
-    "PostToolUseFailure": _noop,
+    "PostToolUse": post_tool_use,
+    "PostToolUseFailure": post_tool_use_failure,
     "SubagentStart": _noop,
     "Stop": stop,
 }

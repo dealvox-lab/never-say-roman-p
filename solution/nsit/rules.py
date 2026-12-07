@@ -101,6 +101,14 @@ def add(store, data, root):
     return _add(store, root, data, {"who": who, "date": today(), "quote": quote})
 
 
+def add_learned(store, root, data, lesson_id, anchors=None):
+    """A rule from a resolved failure lesson: no quote, sourced 'learned from a failed run'."""
+    return _add(store, root, data, {"who": LEARNED, "date": today(), "lesson": lesson_id}, anchors)
+
+
+LEARNED = "learned from a failed run"
+
+
 def _add(store, root, data, source, anchors=None):
     from . import enforce  # enforce imports written, which imports this module
     text = _str(data.get("text"))

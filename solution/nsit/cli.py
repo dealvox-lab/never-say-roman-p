@@ -4,6 +4,7 @@
     nsit.py status [--json]  what's kept, and whether the plugin is healthy
 
     nsit.py add | retire | find   JSON on stdin (the remember skill runs these)
+    nsit.py lesson                 JSON on stdin: {"action": "list" | "resolve" | "dismiss", "id": ...}
 """
 import argparse
 import json
@@ -11,7 +12,7 @@ import os
 import platform
 import sys
 
-from . import __version__, allow, hooks, paths, render, rules
+from . import __version__, allow, hooks, lessons, paths, render, rules
 from .root import project_root
 from .store import LockTimeout, Store
 
@@ -93,7 +94,12 @@ def run_writer(cmd):
         ok, msg = rules.find(store, root, data)
         sys.stdout.write(msg + "\n")
         return 0 if ok else 1
-    ok, msg = rules.add(store, data, root) if cmd == "add" else rules.retire(store, data)
+    if cmd == "lesson":
+        ok, msg = lessons.handle(store, root, data)
+    elif cmd == "add":
+        ok, msg = rules.add(store, data, root)
+    else:
+        ok, msg = rules.retire(store, data)
     sys.stdout.write(msg + "\n")
     if ok:
         report = render.render(store, root, allow_create=True)
@@ -109,14 +115,15 @@ def main(argv):
     # which Claude Code reads as "block".
     if argv[:1] == ["hook"]:
         return hooks.run(argv[1] if len(argv) > 1 else "")
-    if argv[:1] in (["add"], ["retire"], ["find"]) and len(argv) == 1:
+    if argv[:1] in (["add"], ["retire"], ["find"], ["lesson"]) and len(argv) == 1:
         return run_writer(argv[0])
     parser = argparse.ArgumentParser(prog="nsit.py", description="never-say-it-twice project memory")
     sub = parser.add_subparsers(dest="cmd")
     st = sub.add_parser("status", help="what's kept, and whether the plugin is healthy")
     st.add_argument("--json", action="store_true")
     for name, text in (("add", "keep a rule (JSON on stdin)"), ("retire", "end a rule (JSON on stdin)"),
-                       ("find", "look for kept rules and instruction lines (JSON on stdin)")):
+                       ("find", "look for kept rules and instruction lines (JSON on stdin)"),
+                       ("lesson", "list, resolve or dismiss pending failure lessons (JSON on stdin)")):
         sub.add_parser(name, help=text)
     args = parser.parse_args(argv)
     if args.cmd == "status":

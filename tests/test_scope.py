@@ -97,6 +97,9 @@ class RunsCommandTest(unittest.TestCase):
             self.assertTrue(match.runs("make deploy", line), line)
         for line in ("./deploy.sh", "scripts/deploy.sh staging", "bash scripts/deploy.sh", "sh ./deploy.sh"):
             self.assertTrue(match.runs("deploy.sh", line), line)
+        self.assertTrue(match.runs("python3 -m pytest", "python3 -m pytest -q"), "options in the rule are skipped too")
+        self.assertTrue(match.runs("pytest", "python3 -m pytest -q"))
+        self.assertFalse(match.runs("python3 -m pytest", "python3 app.py"))
 
     def test_mentions_do_not_run(self):
         for line in ("grep -r deploy .", "grep -rn 'make deploy' .", "git log --grep deploy",
