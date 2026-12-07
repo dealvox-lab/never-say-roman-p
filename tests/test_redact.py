@@ -107,6 +107,19 @@ class SecretsTest(unittest.TestCase):
         self.assertIn("enforce", msg)
         self.assertIsNone(redact.check_record({"text": "Run tests with `uv run pytest`"}))
 
+    def test_e59_secrets_in_shell_shapes(self):
+        pw = "S3cretPw9"
+        for text in ("mysql -u root -p" + pw + " invoices", "export DB_PASS=" + pw + " && make migrate",
+                     "curl -u admin:" + pw + " https://api.example.invalid", "redis-cli -a " + pw + " ping",
+                     "docker login -p " + pw + " registry.example.invalid", "MY_APP_KEY=" + pw + " ./run",
+                     "deploy --password=" + pw, "deploy --token " + pw):
+            gone(self, text, pw)
+
+    def test_e59_shell_shapes_that_are_not_secrets(self):
+        for text in ("sort --sort-key=name f", "docker run -u 1000:1000 img", "mysql -p invoices",
+                     "KEY=$KEY ./run", "git push -u origin main"):
+            self.assertEqual(redact.scrub(text)[0], text, text)
+
     def test_scrub_obj_recurses(self):
         obj = {"a": ["the password is hunter2x"], "b": {"c": "TOKEN=abcdef12"}, "n": 3}
         out = redact.scrub_obj(obj)

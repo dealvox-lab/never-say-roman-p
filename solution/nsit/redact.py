@@ -38,6 +38,21 @@ _SECRET_WORDS = (
 _KEY_VALUE = re.compile(
     r"\b[\w.-]*?(?:" + _SECRET_WORDS + r")[\w.-]*\s*[=:]\s*(\"[^\"]*\"|'[^']*'|[^\s,;&\"'`)]+)", re.I
 )
+# Shell shapes a secret-named KEY=value misses -> group 1 is the value.
+_SHELL_CREDS = [
+    # DB_PASS=x, MY_APP_KEY=x, export PW=x: short names that end in pass/pw/key
+    re.compile(r"\b(?:[A-Z0-9]+_)*(?:PASS|PW|KEY)=(\"[^\"]*\"|'[^']*'|[^\s;&|\"'`)]+)"),
+    # mysql -pS3cret, mysqldump -pS3cret (the password is glued to -p)
+    re.compile(r"\bmysql(?:dump|admin)?\b[^\n;&|]*?\s-p([^\s;&|]+)"),
+    # curl -u user:pw, curl --user user:pw
+    re.compile(r"\bcurl\b[^\n;&|]*?(?:\s-u|\s--user)[\s=]+[^\s:;&|]+:([^\s;&|]+)"),
+    # redis-cli -a pw
+    re.compile(r"\bredis-cli\b[^\n;&|]*?\s-a\s+([^\s;&|]+)"),
+    # docker login -p pw / --password pw
+    re.compile(r"\b(?:docker|podman) login\b[^\n;&|]*?\s(?:-p|--password)[\s=]+([^\s;&|]+)"),
+    # --password pw, --password=pw, --token x, --api-key x on any command
+    re.compile(r"\s--(?:password|passwd|token|api-key|apikey|secret)[\s=]+([^\s;&|]+)", re.I),
+]
 # Plain words: "the staging password is hunter2", "api key for prod: abc" -> group 1.
 _NATURAL = re.compile(
     r"\b(?:password|passphrase|passcode|pin|token|api key|secret key|secret|access key|private key|credentials?)"
@@ -99,6 +114,10 @@ def find(text):
     for m in _KEY_VALUE.finditer(text):
         if not _is_placeholder(m.group(1)):
             spans.append(("secret-named value", m.start(1), m.end(1)))
+    for rx in _SHELL_CREDS:
+        for m in rx.finditer(text):
+            if not _is_placeholder(m.group(1)):
+                spans.append(("password in a command", m.start(1), m.end(1)))
     for m in _NATURAL.finditer(text):
         word = m.group(1).rstrip(".!?")
         if word.lower() not in _NOT_A_VALUE and not _is_placeholder(word):

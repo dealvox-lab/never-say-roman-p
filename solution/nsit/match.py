@@ -1,7 +1,8 @@
 """Keyword matching for task rules. Simple and predictable on purpose.
 
 Words are split at non-word characters and lower-cased. Both sides are stemmed by stripping one
-common suffix (deployment, deploying, deployed -> deploy). A keyword word matches a text word when
+common suffix (deployment, deploying, deployed -> deploy), then a final e when 4+ letters stay
+(release, releasing, released -> releas). A keyword word matches a text word when
 the text word's stem starts with the keyword's stem, and only stems of 4+ letters prefix-match;
 shorter ones must be equal. Matching is from the start of a word, so `test` never matches `attest`
 and `deploy` never matches `dependency`. A multi-word keyword (`make deploy`) must match
@@ -28,7 +29,10 @@ def stem(word):
     w = word.lower()
     for suf in _SUFFIXES:
         if w.endswith(suf) and len(w) - len(suf) >= 3:
-            return w[: -len(suf)]
+            w = w[: -len(suf)]
+            break
+    if w.endswith("e") and len(w) >= 5:  # release, releasing, released -> releas
+        w = w[:-1]
     return w
 
 
@@ -123,7 +127,8 @@ def _runs_one(rule, argv):
     want = rule.split()
     if not want:
         return False
-    want = want[:1] + [w for w in want[1:] if not w.startswith("-")]  # options compare like the line's
+    opts = [w for w in want[1:] if w.startswith("-")]
+    want = want[:1] + [w for w in want[1:] if not w.startswith("-")]  # words in order; options anywhere
     prog = _prog(argv[0])
     if prog in _SHELLS and "-c" in argv[1:-1]:  # bash -c "make deploy"
         return runs(rule, argv[argv.index("-c", 1) + 1])
@@ -131,6 +136,10 @@ def _runs_one(rule, argv):
     if prog in _SHELLS and prog != _prog(want[0]) and args:
         prog, args = _prog(args[0]), args[1:]  # bash deploy.sh, python3 scripts/release.py
     if prog != _prog(want[0]):
+        return False
+    # an option the rule names must be on the line too: "git commit --no-verify" is not every git commit
+    given = argv[1:]
+    if not all(any(a == o or a.startswith(o + "=") for a in given) for o in opts):
         return False
     it = iter(args)
     return all(any(a == w for a in it) for w in want[1:])  # the rest, in order

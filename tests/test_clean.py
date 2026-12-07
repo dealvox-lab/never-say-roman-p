@@ -65,6 +65,22 @@ class ReplaceLineTest(Base):
         self.assertEqual(ev[-1]["event"], "line_replaced")
         self.assertNotIn("yarn for installs", json.dumps(ev), "the old text isn't kept")
 
+    def test_e59_the_placed_line_is_scrubbed_like_the_store(self):
+        self.write(self.HUMAN)
+        ok, msg = self.replace(file="CLAUDE.md", line=5, old="- Use yarn for installs.",
+                               why="the CI password is hunter2 and yarn broke it")
+        self.assertTrue(ok, msg)
+        self.assertNotIn(b"hunter2", self.read())
+        self.assertNotIn("hunter2", json.dumps(self.store.read()))
+
+    def test_e59_a_rewritten_placed_line_is_scrubbed(self):
+        self.write(self.HUMAN)
+        ok, msg = self.replace(file="CLAUDE.md", line=5, old="- Use yarn for installs.")
+        self.assertTrue(ok, msg)
+        r = self.store.read()["rules"][0]
+        clean.rewrite_placed(self.root, r, dict(r, why="the token is hunter2xyz now"))
+        self.assertNotIn(b"hunter2xyz", self.read())
+
     def test_find_output_is_accepted_as_old(self):
         self.write(self.HUMAN)
         ok, msg = rules.find(self.store, self.root, {"words": "yarn installs"})

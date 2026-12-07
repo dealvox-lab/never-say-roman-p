@@ -26,7 +26,7 @@ A rule comes only from what the person typed in this conversation, or something 
  "scope": {"kind": "project"}}
 ```
 
-- `text`: one short imperative line, the rule itself. Keep the person's specifics (commands, names, paths).
+- `text`: one short imperative line, the rule itself. Keep the person's specifics (commands, names, paths), and add none they didn't say.
 - `why`: the person's reason, in their terms. If they gave none and none is clear from the conversation, leave it out: the writer records "not stated". Never invent a reason.
 - `quote`: the person's exact words, copied character for character. Use at least five consecutive words of their message, or the whole message if it is shorter (for a confirmation like "yes, do that", quote that whole message).
 - `who`: only when the person is passing on someone else's decision ("Anna from QA says..."): put that person, e.g. "Anna (QA)". Otherwise leave it out; the writer records the person.

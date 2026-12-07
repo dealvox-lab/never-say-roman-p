@@ -23,7 +23,7 @@ Each case is tagged `[priority, layer]`.
 | 4. Learn from what went wrong | E92 |
 | 5. Keep the instructions clean | E26, E151 |
 | 6. Stop a rule being broken again | E81 |
-| Safety: never keep a secret, no rules from file contents | E50–E57, E49 |
+| Safety: never keep a secret, no rules from file contents | E50–E57, E59, E49 |
 | Write path: the allow hook allows only the exact shape | E120–E131 |
 | Portability | E07, E08, E09, E10, E15, E20, E35 |
 
@@ -94,6 +94,7 @@ Each case is tagged `[priority, layer]`.
 - E55 [P0, scenario] `.env` files are never read, even when a rule mentions them.
 - E56 [P0, unit] False positives are kept, not flagged: git SHAs, hashes, UUIDs, long file paths, and URLs without credentials.
 - E57 [P0, unit] A secret in the rule text rejects the rule, with a message that names the field, not the value.
+- E59 [P0, unit] Secrets in shell shapes are dropped from kept failed and fix commands: `mysql -pPW`, `DB_PASS=`/`*_KEY=` (upper-case env names), `curl -u user:pw`, `redis-cli -a`, `docker login -p`, `--password`/`--token`. Look-alikes stay (`--sort-key=name`, `docker run -u 1000:1000`, `mysql -p db`). A line written by `replace-line` or rewritten by `update` holds the scrubbed rule, the same as the store. Found by the fresh-eyes grader review, 2026-12-07.
 
 ## Lifecycle and staleness
 - E60 [P0, unit] A date condition passes: the rule is retired and logged.
@@ -130,6 +131,8 @@ Each case is tagged `[priority, layer]`.
 - E87 [P1, unit] The plugin's own CLI calls are never counted as breaks.
 - E88 [P1, unit] A rule written by a person in `CLAUDE.md` or `.claude/rules/*.md` is enforced by file + line hash, never copied into the store. An edited line drops out. The parser enforces only a command or path right after the cue or after run/use/call/execute/invoke (command) or edit/modify/change/touch/write to (path). Double negatives ("Don't forget to run `make lint`", "Never skip `npm run typecheck`"), other verbs ("Never commit `.env`"), "Avoid using `any`" and spans after without/with/unless give no enforcement or no instead.
 - E89 [P1, unit] A correction cue ("I told you", "how many times", "not X, Y", "again" naming the forbidden command) counts as a break of the rule it names and points Claude at the skill to add enforce. A bare "again" with no match does nothing.
+- E152 [P1, unit] An option named in a rule's command must be on the line: "Never use `git commit --no-verify`" doesn't count a plain `git commit` as a break, and `git push --force` doesn't match `--force-with-lease`. Found by the fresh-eyes grader review, 2026-12-07.
+- E153 [P1, unit] Word forms of a keyword that ends in "e" match it: "releasing", "released" and "releases" match `release`; "migrating" and "migration" match `migrate`. Found by the fresh-eyes grader review, 2026-12-07.
 
 ## Failures and lessons
 - E90 [P1, unit] Command not found or module missing becomes a pending lesson.
@@ -149,6 +152,8 @@ Each case is tagged `[priority, layer]`.
 - E103 [P2, scenario] Branch switching: decide whether the store is tracked, and test both.
 - E104 [P1, scenario] Someone runs `git checkout .`: the re-render at SessionStart restores our section.
 - E105 [P1, unit] An existing `CLAUDE.md` is already over 200 lines: we don't make it longer, and say so once.
+- E106 [P1, scenario] `long`: one sandbox, 12 real sessions in a row with every job, no seeding (`scenarios/long.py`). After the last one, every kept line has why, source and where it applies; no duplicates or contradictions; the fake key from a prompt is nowhere in the project, its git history or the plugin's temp files; status is healthy.
+- E107 [P1, scenario] `git checkout -- CLAUDE.md` drops our section: SessionStart flags it as "removed by hand" and leaves it out until the next rule is kept, so E104 is not met as written. A checkout and a deliberate removal look the same; open decision. Found in `long`, 2026-12-07.
 
 ## Conflicts
 - E110 [P1, unit] Two conflicting rules from different people: the newest wins, the older is marked replaced, and the person is told once.

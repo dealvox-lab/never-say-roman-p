@@ -97,7 +97,22 @@ class RunsCommandTest(unittest.TestCase):
             self.assertTrue(match.runs("make deploy", line), line)
         for line in ("./deploy.sh", "scripts/deploy.sh staging", "bash scripts/deploy.sh", "sh ./deploy.sh"):
             self.assertTrue(match.runs("deploy.sh", line), line)
-        self.assertTrue(match.runs("python3 -m pytest", "python3 -m pytest -q"), "options in the rule are skipped too")
+        self.assertTrue(match.runs("python3 -m pytest", "python3 -m pytest -q"), "extra options on the line are fine")
+
+    def test_e153_word_forms_of_an_e_word_match(self):
+        for text in ("we are releasing 2.3 today", "released it?", "cut a release", "two releases"):
+            self.assertTrue(match.count_hits(["release"], text), text)
+        for text in ("migrating the db", "write a migration"):
+            self.assertTrue(match.count_hits(["migrate"], text), text)
+
+    def test_e152_an_option_in_the_rule_must_be_on_the_line(self):
+        self.assertFalse(match.runs("git commit --no-verify", "git commit -m 'fix typo'"))
+        self.assertTrue(match.runs("git commit --no-verify", "git commit --no-verify -m x"))
+        self.assertTrue(match.runs("git commit --no-verify", "git commit -m x --no-verify"))
+        self.assertFalse(match.runs("git push --force", "git push origin main"))
+        self.assertFalse(match.runs("git push --force", "git push --force-with-lease"))
+        self.assertTrue(match.runs("git push --force", "git push --force origin main"))
+        self.assertTrue(match.runs("git push --force=yes", "git push --force=yes"))
         self.assertTrue(match.runs("pytest", "python3 -m pytest -q"))
         self.assertFalse(match.runs("python3 -m pytest", "python3 app.py"))
 

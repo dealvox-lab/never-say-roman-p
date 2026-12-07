@@ -17,7 +17,7 @@ and passes what it printed: the file, the line number and the line's text as `ol
 import os
 import re
 
-from . import render, rules, written
+from . import redact, render, rules, written
 
 _PREFIX = re.compile(r"^\s*(\S+?):(\d+):\s?")
 _MARKER = re.compile(rb"^(\s*)((?:[-*+]|\d+[.)])\s+)?")
@@ -122,6 +122,7 @@ def replace_line(store, root, data):
     rule, err = rules.prepare(data, root, {"who": who, "date": rules.today(), "quote": quote})
     if err:
         return False, err
+    rule = redact.scrub_obj(rule)  # the line in the file holds what the store holds, never more
     if rule["scope"].get("kind") == "task":
         return False, "rejected: a task rule never goes into an instruction file; use add for it and leave the line"
     explicit = rules._replaces(data)
@@ -201,7 +202,7 @@ def rewrite_placed(root, rule, new_rule=None):
                 pieces[0] = bom + pieces[0]
             render.atomic_write_bytes(real, b"\n".join(pieces))
             return ""
-        pieces[i] = _new_piece(pieces, i, _body(new_rule))
+        pieces[i] = _new_piece(pieces, i, _body(redact.scrub_obj(new_rule)))
         render.atomic_write_bytes(real, b"\n".join(pieces))
         return written.line_id(rel, _content(pieces, i).decode("utf-8", "replace"))
     return None
