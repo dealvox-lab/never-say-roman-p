@@ -129,7 +129,7 @@ class OtherScopesTest(RenderBase):
 
     def test_e10_empty_store_creates_nothing(self):
         report = render.render(self.store, self.root)
-        self.assertEqual(report, {"written": [], "flagged": []})
+        self.assertEqual(report, {"written": [], "flagged": [], "notes": []})
         self.assertEqual(os.listdir(self.root), [])
 
 

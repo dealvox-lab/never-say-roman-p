@@ -22,6 +22,10 @@ Job 6 (stop a rule being broken again), in enforce.py: PreToolUse checks Bash an
 kept rules with enforce and enforceable human lines (written.py); UserPromptSubmit counts corrections.
 Job 4 (learn from what went wrong), in lessons.py: PostToolUseFailure records lessons, PostToolUse
 fix candidates, Stop asks to settle them, SessionStart expires old ones.
+Job 2 (know when a rule stops applying), in lifecycle.py: SessionStart retires rules whose condition is
+met and flags stale ones, tells the person once (systemMessage) and gives Claude the proposals; the
+allow hook lets `update` through only for a stale rule; Stop asks once to settle unsettled proposals.
+Job 5 (keep the instructions clean): `replace-line` goes through the quote guard like add.
 Still a no-op: SubagentStart.
 """
 import json
@@ -30,7 +34,7 @@ import signal
 import sys
 import time
 
-from . import allow, cues, enforce, globs, lessons, match, render, session, trace
+from . import allow, conditions, cues, enforce, globs, lessons, lifecycle, match, render, session, trace
 from .root import project_root
 from .store import Store
 
@@ -51,6 +55,10 @@ TASK_HEADING = ("never-say-it-twice: task rules agreed earlier for this kind of 
 PREFLIGHT = ("Not an error. never-say-it-twice: {what} has rules agreed earlier:\n{rules}\n"
              "Check your {change} against them, then retry the same {retry} if it still fits.")
 WRITE_TOOLS = ("Edit", "Write", "MultiEdit")
+STALE_DENIED = ("never-say-it-twice: {} is not a rule flagged out of date, so there is nothing to update. "
+                "Use add (with \"replaces\") or retire for other changes.")
+NOTICE_HEAD = ("never-say-it-twice checked the kept rules against the project. Tell the person about each of these "
+               "in one line (they haven't been told yet):")
 LESSON_DENIED = ("never-say-it-twice: no pending lesson {}. Run the lesson writer with {{\"action\": \"list\"}} "
                  "to see the pending ones; a lesson can only be resolved or dismissed by its id.")
 OWN_PREFIXES = (".claude/nsit/", ".claude/rules/nsit-")
@@ -105,18 +113,38 @@ def session_start(data):
     flagged = []
     lessons.expire(data, root)
     enforce.cache_written(data, root)
+    notes, notices = [], []
     if store.exists():
-        flagged = render.render(store, root, allow_create=False)["flagged"]
+        lifecycle.sweep(store, root)
+        report = render.render(store, root, allow_create=False)
+        flagged, notes = report["flagged"], report["notes"]
+        notices = lifecycle.take_notices(store)
     lines = ["never-say-it-twice (project memory): " + brief(store) + "."]
     lines += ["Note: " + f for f in flagged]
+    if notices or notes:
+        lines.append(NOTICE_HEAD)
+        lines += ["- " + m for _, _, m in notices]
+        lines += ["- " + n for n in notes]
+    stale_ids = [i for kind, i, _ in notices if kind == "stale"]
+    if stale_ids:
+        lines.append("For each out-of-date rule, apply the proposed update now with the update writer, or adjust "
+                     "the text if the proposal is not quite right. " + lifecycle.update_help())
+        if sid:
+            state = session.load(sid)
+            state["stale_reported"] = sorted(set(state.get("stale_reported") or []) | set(stale_ids))
+            session.save(sid, state)
     lines.append("When the person states or confirms a lasting rule or decision for this project, or says to "
                  "forget one, use the remember skill. Writer commands (run exactly as shown, one JSON object "
                  "between the EOF lines):")
-    for sub in ("add", "retire", "find"):
+    for sub in ("add", "retire", "find", "replace-line"):
         tpl = allow.command_template(sub)
         if tpl:
             lines.append(tpl)
-    return _context("SessionStart", "\n".join(lines))
+    out = _context("SessionStart", "\n".join(lines))
+    told = [m for _, _, m in notices] + notes
+    if told:
+        out["systemMessage"] = "never-say-it-twice: " + " ".join(told)
+    return out
 
 
 def user_prompt_submit(data):
@@ -159,7 +187,8 @@ def _active(root, kind):
     if not store.exists():
         return []
     return [r for r in store.read().get("rules", []) if isinstance(r, dict) and r.get("status") == "active"
-            and isinstance(r.get("scope"), dict) and r["scope"].get("kind") == kind and r.get("id")]
+            and isinstance(r.get("scope"), dict) and r["scope"].get("kind") == kind and r.get("id")
+            and conditions.applies(r, root)]
 
 
 def _ranked(scored):
@@ -281,9 +310,12 @@ def pre_tool_use(data):
         return enforce.check(data, _root(data), "Bash", tool_input, lambda: task_preflight(data, command))
     sub, body = parsed
     out = {"hookEventName": "PreToolUse"}
-    if sub in ("add", "retire") and not _quote_ok(data, body.get("quote")):
+    if sub in ("add", "retire", "replace-line") and not _quote_ok(data, body.get("quote")):
         trace.log(data, _root(data), "PreToolUse", "quote_denied", [])
         out.update(permissionDecision="deny", permissionDecisionReason=QUOTE_DENIED)
+    elif sub == "update" and not lifecycle.update_ok(_root(data), body):
+        trace.log(data, _root(data), "PreToolUse", "update_denied", [])
+        out.update(permissionDecision="deny", permissionDecisionReason=STALE_DENIED.format(body.get("id")))
     elif sub == "lesson" and not _lesson_ok(data, body):
         trace.log(data, _root(data), "PreToolUse", "lesson_denied", [])
         out.update(permissionDecision="deny", permissionDecisionReason=LESSON_DENIED.format(body.get("id")))
@@ -324,6 +356,9 @@ def stop(data):
     lesson_text = lessons.stop_reason(data, _root(data))
     if lesson_text:
         reasons.append(lesson_text)
+    stale_text = lifecycle.stop_reason(data, _root(data))
+    if stale_text:
+        reasons.append(stale_text)
     if _sweep_due(data, sid):
         reasons.append(SWEEP_REASON)
     return {"decision": "block", "reason": "\n\n".join(reasons)} if reasons else None

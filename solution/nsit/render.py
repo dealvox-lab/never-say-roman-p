@@ -5,6 +5,12 @@
   A hand-edited section (hash differs from our last render) is flagged and left alone.
 - Path rules: .claude/rules/nsit-<slug>.md with `paths:` frontmatter, one file per path list.
 - Task rules: .claude/nsit/task-rules.md, for people only (Claude Code doesn't load it).
+- Placed rules (put in place of a line by replace-line) live in that file's line, never in our section.
+- Size (job 5): our section holds at most SECTION_CAP rule lines. When the rest of CLAUDE.md is already
+  over LONG_FILE lines, the cap is the section's current size (0 when there is none), so we never make
+  the file longer. Overflowing project rules, the least used first (fewest breaks, then oldest), are
+  written to .claude/rules/nsit-project.md, which has no `paths:` and so loads everywhere: overflow
+  changes where a rule is written, never where it applies. Both are said once (report "notes").
 
 render(store, root, allow_create) takes the store lock itself; call it outside Store.update.
 """
@@ -21,6 +27,9 @@ END = "<!-- nsit:end -->"
 HEADING = "## Agreed rules (kept by never-say-it-twice)"
 NOTE = "<!-- Kept by the never-say-it-twice plugin; edits here are flagged, not overwritten. -->"
 BOM = b"\xef\xbb\xbf"
+SECTION_CAP = 30
+LONG_FILE = 200
+OVERFLOW_FILE = "nsit-project.md"
 
 
 def _sha(text):
@@ -32,6 +41,9 @@ def line_for(rule):
     why = (rule.get("why") or "not stated").strip().rstrip(".")
     src = rule.get("source", {})
     out = "- {}. Why: {}. ({}, {})".format(text, why, src.get("who", "the user"), src.get("date", "?"))
+    until = rule.get("until")
+    if isinstance(until, dict) and isinstance(until.get("text"), str) and until["text"].strip():
+        out += " Until: {}.".format(until["text"].strip().rstrip("."))
     task = rule.get("scope", {}).get("task")
     if rule.get("scope", {}).get("kind") == "task" and task:
         out += " When: {}.".format(task.strip().rstrip("."))
@@ -155,12 +167,20 @@ def path_rules_file(paths, rules):
     return "\n".join(lines) + "\n"
 
 
-def _render_path_rules(root, rules, state, report):
+def overflow_file(rules):
+    lines = ["# Agreed rules (kept by never-say-it-twice)", "",
+             "Project-wide rules that didn't fit in CLAUDE.md. They apply everywhere, like the ones there.", ""]
+    return "\n".join(lines + [line_for(r) for r in rules]) + "\n"
+
+
+def _render_path_rules(root, rules, state, report, overflow=()):
     rules_dir = os.path.join(root, ".claude", "rules")
     groups = {}
     for r in rules:
         groups.setdefault(tuple(r["scope"]["paths"]), []).append(r)
-    wanted, used = {}, set()
+    wanted, used = {}, {OVERFLOW_FILE}
+    if overflow:
+        wanted[OVERFLOW_FILE] = overflow_file(overflow)
     for paths in sorted(groups):
         slug = slug_for(list(paths))
         name, n = "nsit-{}.md".format(slug), 2
@@ -208,14 +228,56 @@ def _render_task_rules(store, rules, report):
         report["written"].append(".claude/nsit/task-rules.md")
 
 
+def _usage_order(rules, counts):
+    """Least used first: fewest breaks, then oldest (earlier in the store)."""
+    return [r for _, _, r in sorted((int(counts.get(r.get("id"), 0) or 0), i, r) for i, r in enumerate(rules))]
+
+
+def split_project(root, rules, counts, state, report):
+    """(rules for our CLAUDE.md section, overflow rules) with the cap applied; says each limit once."""
+    cap = SECTION_CAP
+    raw = _read(os.path.join(root, "CLAUDE.md"))
+    long_file = False
+    if raw is not None:
+        norm = _decode(raw)[2].replace("\r\n", "\n")
+        s, e = norm.find(START), norm.find(END)
+        has_section = s != -1 and e > s
+        outside = (norm[:s] + norm[e + len(END):]) if has_section else norm
+        if len(outside.splitlines()) > LONG_FILE:
+            long_file = True
+            current = norm[s + len(START):e].splitlines() if has_section else []
+            cap = min(cap, len([l for l in current if l.startswith("- ")]))
+    told = state.setdefault("told", {})
+    if long_file and not told.get("long_file"):
+        report["notes"].append("CLAUDE.md is already over {} lines, so never-say-it-twice won't make it longer; "
+                               "new project-wide rules go to .claude/rules/{}".format(LONG_FILE, OVERFLOW_FILE))
+        told["long_file"] = True
+    elif not long_file:
+        told.pop("long_file", None)
+    if len(rules) <= cap:
+        told.pop("overflow", None)
+        return rules, []
+    out_ids = {r.get("id") for r in _usage_order(rules, counts)[:len(rules) - cap]}
+    keep = [r for r in rules if r.get("id") not in out_ids]
+    over = [r for r in rules if r.get("id") in out_ids]
+    if not told.get("overflow") and not long_file:
+        report["notes"].append("{} project-wide rules are over the {}-line cap for CLAUDE.md; the least used {} are in "
+                               ".claude/rules/{} (they still apply everywhere). Consider reviewing them.".format(
+                                   len(rules), cap, len(over), OVERFLOW_FILE))
+        told["overflow"] = True
+    state["overflow"] = len(over)
+    return keep, over
+
+
 def render(store, root, allow_create=True):
-    """Returns {"written": [...], "flagged": [...]}. Does nothing when no store exists."""
-    report = {"written": [], "flagged": []}
+    """Returns {"written": [...], "flagged": [...], "notes": [...]}. Does nothing when no store exists."""
+    report = {"written": [], "flagged": [], "notes": []}
     if not store.exists():
         return report
     with store.lock():
         data = store.read()
-        active = [r for r in data.get("rules", []) if isinstance(r, dict) and r.get("status") == "active"]
+        active = [r for r in data.get("rules", []) if isinstance(r, dict) and r.get("status") == "active"
+                  and not r.get("placed")]
         by_kind = {k: [r for r in active if r.get("scope", {}).get("kind", "project") == k] for k in ("project", "paths", "task")}
         state_path = os.path.join(store.dir, "render.json")
         try:
@@ -225,8 +287,12 @@ def render(store, root, allow_create=True):
                 state = {}
         except (OSError, ValueError):
             state = {}
-        _render_claude_md(root, by_kind["project"], state, allow_create, report)
-        _render_path_rules(root, by_kind["paths"], state, report)
+        state.pop("overflow", None)
+        counts = store.read_json("breaks.json").get("counts") or {}
+        section, overflow = split_project(root, by_kind["project"], counts if isinstance(counts, dict) else {},
+                                          state, report)
+        _render_claude_md(root, section, state, allow_create, report)
+        _render_path_rules(root, by_kind["paths"], state, report, overflow)
         _render_task_rules(store, by_kind["task"], report)
         atomic_write_bytes(state_path, (json.dumps(state, indent=2, sort_keys=True) + "\n").encode("utf-8"))
     for item in report["flagged"]:

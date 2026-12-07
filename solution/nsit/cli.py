@@ -3,7 +3,10 @@
     nsit.py hook <Event>     hook entry point (stdin: the hook's JSON); always exits 0
     nsit.py status [--json]  what's kept, and whether the plugin is healthy
 
-    nsit.py add | retire | find   JSON on stdin (the remember skill runs these)
+    nsit.py check            dry run: which rules' conditions are met, which are out of date (writes nothing)
+
+    nsit.py add | retire | find | replace-line   JSON on stdin (the remember skill runs these)
+    nsit.py update                 JSON on stdin: {"id", "text"} or {"id", "retire": true} for a stale rule
     nsit.py lesson                 JSON on stdin: {"action": "list" | "resolve" | "dismiss", "id": ...}
 """
 import argparse
@@ -12,7 +15,7 @@ import os
 import platform
 import sys
 
-from . import __version__, allow, hooks, lessons, paths, render, rules
+from . import __version__, allow, clean, hooks, lessons, lifecycle, paths, render, rules
 from .root import project_root
 from .store import LockTimeout, Store
 
@@ -44,6 +47,15 @@ def status_info(cwd=None):
             st = rule.get("status", "active") if isinstance(rule, dict) else "invalid"
             counts[st] = counts.get(st, 0) + 1
         info["rules"] = counts
+        try:
+            with open(os.path.join(store.dir, "render.json"), "r", encoding="utf-8") as f:
+                over = json.load(f).get("overflow")
+        except (OSError, ValueError, AttributeError):
+            over = None
+        if over:
+            info["overflow"] = over
+            info["notes"] = ["{} project-wide rules are in .claude/rules/{} (over the CLAUDE.md cap); review the "
+                             "least used".format(over, render.OVERFLOW_FILE)]
         if not os.access(store.dir, os.W_OK):
             reasons.append("the store folder is not writable")
         else:
@@ -69,9 +81,29 @@ def print_status(info, out=sys.stdout):
         out.write("  store:        {} ({})\n".format(info["store"], parts))
     else:
         out.write("  store:        {}\n".format(info["store"]))
+    for n in info.get("notes", []):
+        out.write("  note:         {}\n".format(n))
     for p in info["problems"]:
         out.write("  problem:      {}\n".format(p))
     out.write("nsit: healthy\n" if info["healthy"] else "nsit: unhealthy: {}\n".format("; ".join(info["problems"])))
+
+
+def print_check(out=sys.stdout):
+    root = project_root()
+    store = Store(root)
+    res = lifecycle.sweep(store, root, write=False, deadline=10)
+    for rid, text, reason in res["retired"]:
+        out.write("would retire {}: {} ({})\n".format(rid, text, reason))
+    for rid, text, f in res["stale"]:
+        prop = f.get("proposal") or {}
+        out.write("would flag {} out of date: {} ({}){}\n".format(
+            rid, text, f["evidence"], "; proposed: " + prop["text"] if prop.get("text") else ""))
+    for r in store.read().get("rules", []):
+        if isinstance(r, dict) and r.get("status") == "active" and isinstance(r.get("stale"), dict):
+            out.write("out of date: {}: {} ({})\n".format(r["id"], r.get("text", ""), r["stale"].get("evidence", "")))
+    if not (res["retired"] or res["stale"]):
+        out.write("nothing to retire or flag\n")
+    return 0
 
 
 def _read_json_stdin():
@@ -98,12 +130,16 @@ def run_writer(cmd):
         ok, msg = lessons.handle(store, root, data)
     elif cmd == "add":
         ok, msg = rules.add(store, data, root)
+    elif cmd == "replace-line":
+        ok, msg = clean.replace_line(store, root, data)
+    elif cmd == "update":
+        ok, msg = lifecycle.update(store, root, data)
     else:
         ok, msg = rules.retire(store, data)
     sys.stdout.write(msg + "\n")
     if ok:
         report = render.render(store, root, allow_create=True)
-        for item in report["flagged"]:
+        for item in report["flagged"] + report["notes"]:
             sys.stdout.write("note: {}\n".format(item))
         if report["written"]:
             sys.stdout.write("updated: {}\n".format(", ".join(report["written"])))
@@ -115,7 +151,7 @@ def main(argv):
     # which Claude Code reads as "block".
     if argv[:1] == ["hook"]:
         return hooks.run(argv[1] if len(argv) > 1 else "")
-    if argv[:1] in (["add"], ["retire"], ["find"], ["lesson"]) and len(argv) == 1:
+    if argv[:1] in (["add"], ["retire"], ["find"], ["lesson"], ["replace-line"], ["update"]) and len(argv) == 1:
         return run_writer(argv[0])
     parser = argparse.ArgumentParser(prog="nsit.py", description="never-say-it-twice project memory")
     sub = parser.add_subparsers(dest="cmd")
@@ -123,9 +159,14 @@ def main(argv):
     st.add_argument("--json", action="store_true")
     for name, text in (("add", "keep a rule (JSON on stdin)"), ("retire", "end a rule (JSON on stdin)"),
                        ("find", "look for kept rules and instruction lines (JSON on stdin)"),
-                       ("lesson", "list, resolve or dismiss pending failure lessons (JSON on stdin)")):
+                       ("lesson", "list, resolve or dismiss pending failure lessons (JSON on stdin)"),
+                       ("replace-line", "replace one exact line of an instruction file with a rule (JSON on stdin)"),
+                       ("update", "apply an out-of-date rule's update, or retire it (JSON on stdin)")):
         sub.add_parser(name, help=text)
+    sub.add_parser("check", help="dry run of conditions and anchors; writes nothing")
     args = parser.parse_args(argv)
+    if args.cmd == "check":
+        return print_check()
     if args.cmd == "status":
         info = status_info()
         if args.json:

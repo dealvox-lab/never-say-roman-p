@@ -92,10 +92,13 @@ def _kept(root, tool, command, rel):
     store = Store(root)
     if not store.exists():
         return []
-    hits = []
+    hits, met = [], []
     for r in store.read().get("rules", []):
         e = r.get("enforce") if isinstance(r, dict) else None
-        if not isinstance(e, dict) or not r.get("id") or not conditions.applies(r, root):
+        if not isinstance(e, dict) or not r.get("id") or r.get("status") != "active" or r.get("stale"):
+            continue
+        if r.get("until") and conditions.until_met(r, root) is True:
+            met.append(r["id"])
             continue
         try:
             if tool == "Bash" and e.get("tool") == "Bash" and _bash_hit(re.compile(e.get("pattern", "")), command):
@@ -104,6 +107,9 @@ def _kept(root, tool, command, rel):
                 hits.append(r)
         except re.error:
             continue
+    if met:  # a condition met mid-session: the rule ends now instead of blocking (E68)
+        from . import lifecycle
+        lifecycle.retire_met(root, met)
     return hits
 
 

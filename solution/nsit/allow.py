@@ -22,7 +22,7 @@ import re
 
 from . import paths
 
-ALLOWED_SUBCOMMANDS = ("add", "retire", "find", "replace-line", "lesson")
+ALLOWED_SUBCOMMANDS = ("add", "retire", "find", "replace-line", "lesson", "update")
 
 _HEAD = re.compile(r"python3 \"([^\"\n]+)\" ([a-z][a-z-]*) <<'EOF'")
 _UNSAFE_IN_QUOTES = set('$`\\"')

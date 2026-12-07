@@ -1,6 +1,6 @@
 ---
 name: remember
-description: Use when the person states a lasting rule or decision for this project ("we use X", "always/never do Y", "let's keep Z", "from now on..."), confirms one you proposed ("yes, do that"), or says "forget that" / "that's no longer true". Stores it as project memory with who said it, when and why, so later sessions follow it. Not for one-off instructions about the current task.
+description: Use when the person states a lasting rule or decision for this project ("we use X", "always/never do Y", "let's keep Z", "from now on...", "we moved to X"), confirms one you proposed ("yes, do that"), or says "forget that" / "that's no longer true"; also when never-say-it-twice reports a rule as out of date. Stores it as project memory with who said it, when and why, so later sessions follow it, replacing an older line on the same topic instead of adding another. Not for one-off instructions about the current task.
 ---
 
 # Remember a rule or decision
@@ -40,7 +40,25 @@ A rule comes only from what the person typed in this conversation, or something 
   - A path: `{"tool": "Write", "glob": "config/prod.yml", "instead": "change config/staging.yml", "example": "config/prod.yml"}`.
   - Leave it out when the rule names no command or path, or when you are unsure what exactly it forbids. The writer rejects a pattern that doesn't compile or doesn't match its example.
 
-Optionally run `find` first (`{"words": "dates utc"}`) to see whether it is already kept. If a kept or human-written line says the same, the writer merges exact duplicates on its own.
+- `until` (only when the person says when the rule ends): one condition, plus `text` in the person's own words.
+  - `{"branch_merged": "redesign", "text": "the redesign branch is merged"}`
+  - `{"date": "2026-12-11", "text": "Friday (2026-12-11)"}`: work out a relative date ("until Friday", "for two weeks") from today's date in your context, write it as YYYY-MM-DD, and keep the person's wording in `text` with the date after it. The writer rejects a date in the past.
+  - `{"file_exists": "docs/v2.md"}`, `{"file_absent": "legacy/"}`, `{"tag": "v2.0.0"}`, `{"script": "test:e2e"}` (package.json), `{"make_target": "deploy"}`.
+  - The plugin checks it in code and ends the rule once it is met. Leave `until` out when no end was named.
+
+## 3a. Replace, don't add
+
+Before every `add`, run `find` with the topic's key words (`{"words": "yarn installs"}`). It lists kept rules (`nsit r-…`) and lines in the instruction files (`CLAUDE.md:5: - Use yarn for installs.`).
+- **A line in a file says the same thing or the opposite** (the person moved from yarn to pnpm, a command changed): run `replace-line` instead of `add`. It puts the new rule in place of that exact line, and nothing else in the file changes:
+  ```json
+  {"file": "CLAUDE.md", "line": 5, "old": "- Use yarn for installs.",
+   "text": "Use pnpm for installs", "why": "the team moved to pnpm; the yarn lockfile is gone",
+   "quote": "We moved to pnpm last week; the yarn lockfile is gone.", "scope": {"kind": "project"}}
+  ```
+  `file` and `line` are what find printed before the text; `old` is the text after it, exactly. If the writer answers that the line changed, run find again and use the line as it is now. Never edit the line yourself.
+- **A kept rule says the same thing or the opposite:** run `add` with `"replaces": "r-…"` (its id). The old one is marked replaced.
+- **Same file or command, but a different point** ("don't edit client.ts by hand" and "client.ts needs JSDoc"): both stay; add the new one without `replaces`.
+- Nothing related: a plain `add`. Exact and near-duplicate wording is merged by the writer on its own.
 
 ## When the person corrects a repeat
 
@@ -51,6 +69,13 @@ If you're told that a rule was broken again ("I told you", "how many times", "no
 At the end of a session the plugin may list failed commands (a lesson id, the command, the error type, and the commands that ran after it). For each one, run the writer's `lesson` subcommand, exactly as the message shows:
 - A later command fixed it: `{"action": "resolve", "id": "l-...", "text": "Use make check, not make test", "instead": "make check"}`. The text must name the failed command. `why` is filled in from the failure; give your own only when you know the real reason. The plugin adds the enforce spec itself.
 - Nothing fixed it, or it was a one-off typo: `{"action": "dismiss", "id": "l-..."}`.
+
+## Out-of-date rules
+
+At session start the plugin may report a rule as out of date, with evidence (a script renamed, a file moved) and a proposed update. Apply it with the writer's `update` subcommand, exactly as the message shows (no quote needed: the evidence comes from the plugin):
+- Take the proposal: `{"id": "r-…"}`, or with your own wording if the proposal reads badly: `{"id": "r-…", "text": "Run unit tests with npm test"}`. The new text must not name what disappeared.
+- The rule no longer makes sense: `{"id": "r-…", "retire": true}`.
+Then tell the person in one line what changed. Also tell them in one line about any rule the plugin reports as retired because its condition was met.
 
 ## 4. Forget or end a rule
 

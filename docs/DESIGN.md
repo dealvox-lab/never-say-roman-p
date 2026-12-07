@@ -32,7 +32,7 @@ Pick the first that exists:
 
 | File | Holds |
 |---|---|
-| `rules.json` | Source of truth. Each rule has: `id`, `text`, `why`, `source {who, when, quote}`, `scope {kind, paths | task, keywords, commands}`, `until`, `anchors`, `enforce {tool, pattern or glob, instead, example}`, `status`, `breaks`, `replaces`, `created_at_commit` |
+| `rules.json` | Source of truth. Each rule has: `id`, `text`, `why`, `source {who, when, quote}`, `scope {kind, paths | task, keywords, commands}`, `until`, `anchors`, `enforce {tool, pattern or glob, instead, example}`, `status` (active, retired, replaced), `breaks`, `replaced {by}`, `created_at_commit`, `stale {evidence, anchor, closest, proposal}`, `placed {file, line_id}` (a rule put in place of a file line by `replace-line`) |
 | `history.jsonl` | Append-only events: added, replaced, retired, flagged stale, broken, blocked, line replaced |
 | `pending.json` | Failure lessons: the command (scrubbed), exit code and error type, the sessions it was seen in, and up to 3 fix candidates (the successful commands that ran next). Never the error output. A lesson lives through its own session and the next one |
 | `breaks.json` | Break counts: rule ids (`r-…` for kept rules, `h-…` for human-written lines) and numbers only, no text |
@@ -44,7 +44,9 @@ Rendered from `rules.json`, with a stored hash of each render:
 - **Project-wide rules** go to a marked section in `CLAUDE.md`. `CLAUDE.md` holds project-wide rules **only**.
   - No `CLAUDE.md`: create one.
   - Only `AGENTS.md`: create `CLAUDE.md` with `@AGENTS.md` at the top, then our section.
-  - An existing `CLAUDE.md` already over 200 lines: we don't make it longer. Our section doesn't grow past its current size, and we say so once.
+  - Our section holds at most 30 rule lines. Beyond that, the least-used project rules (fewest breaks, then oldest) are written to `.claude/rules/nsit-project.md`, which has no `paths:` and so loads everywhere: overflow changes where a rule is written, never where it applies. `status` and the brief say so once and suggest reviewing them.
+  - An existing `CLAUDE.md` already over 200 lines (outside our section): we don't make it longer. Our section doesn't grow past its current size (none if there is none), the rest goes to `nsit-project.md`, and we say so once.
+  - A placed rule lives in the line it replaced, never in our section.
 - **Path rules** go to `.claude/rules/nsit-<path-scope>.md` with `paths:` frontmatter. The file name comes from the path scope, never from a topic, and globs with spaces or `[` are escaped.
 - **Task rules** never go into `CLAUDE.md`. They live in the store, are injected when the prompt's keywords match, and are rendered into `.claude/nsit/task-rules.md` for people.
 
@@ -62,7 +64,7 @@ Example: ``- Run tests with `uv run pytest`, not `pytest`. Why: dependencies liv
 
 | Hook | Does | Job |
 |---|---|---|
-| SessionStart (startup, resume, clear, compact) | Re-renders if our section's hash matches; if it doesn't, flags the change and leaves the section alone. Evaluates conditions and anchors: retires rules whose condition is met, flags stale ones with evidence and the closest match. Injects a short brief | 2, 5 |
+| SessionStart (startup, resume, clear, compact) | Evaluates conditions and anchors (`lifecycle.sweep`, 1.5 s deadline, at most 30 rules): retires rules whose condition is met, flags stale ones with evidence, the closest match and a proposed update. Re-renders if our section's hash matches; if it doesn't, flags the change and leaves the section alone. Injects a short brief. What the person hasn't been told yet (retired, stale, overflow, long file) goes into a `systemMessage` for them and into the context, with the `update` command, once | 2, 5 |
 | UserPromptSubmit | Hashes the prompt for the quote check (no text kept). Strong cues (the list in `nsit/cues.py`: always, never, from now on, we use, let's keep, until, remember, forget that, …; never a bare "don't") add one line pointing to the skill and flag the session for a sweep. Injects task rules whose keywords match (at most 5, under a heading naming `task-rules.md`), once per session per agent | 1, 3 |
 | PreToolUse Bash/Edit/Write | **Enforcement** (`enforce.py`). It checks kept rules with `enforce`, then human-written lines (below); a kept rule wins over a written one on the same call. Retired or stale rules, and rules whose `until` is met, are skipped. A rule broken before (count ≥ 1, across sessions) → **deny**, with the rule, its source and the instead. Otherwise the job 3 preflight goes first, and a preflighted action counts nothing. Otherwise it's a **first break**: count 1 and a reminder as context only, never `allow` | 6 |
 | PreToolUse Read | Marks matching path rules as seen: Claude Code loads them natively on a read | 3 |
@@ -70,7 +72,7 @@ Example: ``- Run tests with `uv run pytest`, not `pytest`. Why: dependencies liv
 | PreToolUse Bash (task) | **Task preflight:** a command that actually runs one of a task rule's `commands` (the program, then the rule's words in order, in any part of a compound line; `bash -c`, `sudo`, `VAR=x` prefixes seen through) gets the same once-only preflight, unless the rule was already shown this session by the prompt injection or an earlier block. A keyword alone never blocks: `grep -r deploy .` passes silently, and a rule with no `commands` never blocks a command. Our own writer commands are never matched | 3 |
 | PostToolUseFailure Bash | Only failures with a clear signature become a pending lesson: exit 127, command not found, no module named, missing script, no rule to make target, no such file. The exit code is parsed from the payload's `error` (`Exit code N`). Interrupts and our own writer are ignored. The same failure again updates the lesson | 4 |
 | PostToolUse Bash | A compound line can hide a failure (`make test; echo $?`, `make test || true`), because Claude Code reports one exit status for the line. Such a failure becomes a lesson only when the output's last 64 KB holds a message that names the failing simple command, and that command is in the line: `make: *** No rule to make target 'test'` → `make test`, `bash: X: command not found` → X, `npm ERR! Missing script: "lint"` → `npm run lint`. The exit code is then `unknown`, and the output is never kept. The same naming applies to a failed compound line: the lesson names the simple command, or nothing is recorded. Otherwise, while this session has an open lesson, the next successful commands (up to 3, scrubbed) are kept as fix candidates; a call that names a failure is never one | 4 |
-| Stop | If the session had a cue or a new pending lesson: blocks once (respecting `stop_hook_active`) so Claude can do two things. (1) Settle each lesson: it lists the failure and the candidates, and asks for `lesson resolve` ("Use X, not Y") or `dismiss`. (2) Sweep for agreements, including ones Claude proposed and the person confirmed | 1, 4 |
+| Stop | If the session had a cue, a new pending lesson or a stale rule it reported and nobody settled: blocks once (respecting `stop_hook_active`) so Claude can (1) settle each lesson: it lists the failure and the candidates, and asks for `lesson resolve` ("Use X, not Y") or `dismiss`; (2) apply or retire each stale proposal with `update`; (3) sweep for agreements, including ones Claude proposed and the person confirmed | 1, 2, 4 |
 
 PreToolUse fires for subagents' tool calls as well, so subagents get the same path rules and enforcement as the main session.
 
@@ -105,9 +107,11 @@ The text must name the failed command, so a lesson can't carry an unrelated rule
 
 **Matching.** Path globs: `*`, `?` and `**` are wildcards; every other character, spaces and `[ ] { } ( )` included, is literal. A plain folder is stored as `folder/**`, and a pattern without `/` matches the file name at any depth. The rendered frontmatter single-quotes each pattern and backslash-escapes those literal characters, as the memory docs describe (`'photos \[2024/**'`). Task keywords: words are matched from the start of a word after stripping one common suffix (deploy, deploying, deployment), and stems under 4 letters must match whole, so `test` never matches `attest` and `deploy` never matches `dependency`.
 
-**Trace (tests only).** With `NSIT_TRACE=1`, every evaluation appends one line to `$TMPDIR/nsit-<uid>/trace.jsonl` (mode 0600): time, project root, session, agent, hook, tool, kind (`path_read`, `path_preflight`, `task_prompt`, `task_preflight`, `quote_denied`, `enforce_remind`, `enforce_deny`, `correction`, `lesson_pending`, `lesson_candidate`, `lesson_stop`, `lesson_denied`), the rule ids injected and the ids already seen. Ids only, never text. Empty evaluations are logged too, so scenarios can prove absence.
+**Trace (tests only).** With `NSIT_TRACE=1`, every evaluation appends one line to `$TMPDIR/nsit-<uid>/trace.jsonl` (mode 0600): time, project root, session, agent, hook, tool, kind (`path_read`, `path_preflight`, `task_prompt`, `task_preflight`, `quote_denied`, `enforce_remind`, `enforce_deny`, `correction`, `lesson_pending`, `lesson_candidate`, `lesson_stop`, `lesson_denied`, `update_denied`), the rule ids injected and the ids already seen. Ids only, never text. Empty evaluations are logged too, so scenarios can prove absence.
 
-The `remember` skill searches the instruction files for an existing line on the same topic, human-written lines included, and passes it as a replacement target. The CLI can replace one exact human-written line (job 5).
+**Keeping the instructions clean (job 5).**
+- The `remember` skill runs `find` before every `add`. A line in an instruction file on the same topic, human-written included, is replaced with `replace-line` (file, line number and the line's text as `old`, as find printed them). Only that line's bytes change: BOM, CRLF and a missing final newline stay. If the line changed since find, it is refused (E29). The new rule is kept with `placed`, so the file gets no longer; job 2 rewrites or removes that line only while it is still the one we wrote.
+- Our own rules: an exact duplicate merges. A near-duplicate (word Jaccard ≥ 0.8, filler words ignored) or a rule with the same enforce pattern or glob, **in the same scope**, replaces the older one (`status: replaced`, history `replaced`). Overlapping paths or commands alone never replace automatically: find lists the other rule as a candidate, and the skill decides with `"replaces": "<id>"`. A replaced rule from another person is reported in the writer's answer, for Claude to tell the person (E110).
 
 **Retiring and conflicts:**
 - The person says "forget that" or "that's no longer true": the rule is retired, with the reason in history.
@@ -115,16 +119,15 @@ The `remember` skill searches the instruction files for an existing line on the 
 
 ## Conditions and anchors
 
-**Conditions are checked in code:**
-- a date;
-- a branch merged, or named in a commit subject on the default branch (this catches squash merges);
-- a file existing or absent;
-- a tag;
-- a script existing.
+**Until-conditions** are structured, written by the skill, and checked in code (`conditions.py`): one of `date` (YYYY-MM-DD, not in the past; relative dates are converted by Claude from today's date, with the person's wording kept in `text`), `file_exists`, `file_absent`, `branch_merged`, `tag`, `script` (package.json) or `make_target`, plus `text` for the rendered ` Until: …`.
+- Checked at SessionStart, and again just before a rule would block, where a met condition retires the rule instead (E68).
+- `branch_merged`: the default branch is origin/HEAD's, else `main`, else `master`; local and `origin/` refs both count. The branch tip must be an ancestor of it and **not** an ancestor of `created_at_commit` (the default branch's head when the rule was stored), so a branch with no commits of its own never counts. Fallback for squash merges and deleted branches: a commit subject on the default branch added after the rule (`created_at_commit..`, else `--since=<date>`) names the branch as a whole, case-sensitive name.
+- Met: the rule is retired, history records `retired` with the reason, and the person is told once. Can't be checked (no git, no commits, a timeout, an unreadable package.json): the rule stays active.
 
-If a condition can't be checked (say, no git), the rule stays active. Relative dates are stored as absolute ones.
-
-**Anchors** are the paths, scripts and commands a rule mentions. Only ones that exist when the rule is written are recorded.
+**Anchors** (`anchors.py`) are the paths, package.json scripts and Makefile targets a rule names (text, enforce, scope paths) that exist when it is stored, plus a lesson's failure anchor (`"failure": true`).
+- A normal anchor that is gone, or a failure anchor that now exists, flags the rule stale: evidence, the closest match and a proposed update. Closest match: a staged rename, else the rename in the commit that deleted the path, else the most similar name in the same folder; for scripts and targets, the most similar name, where a part of the old name counts first (`test:unit` → `test`). The proposal swaps the anchor in the text (`npm run test` becomes `npm test`); a lesson whose failure anchor exists is proposed for retirement.
+- Stale rules never block or preflight. They are reported once at SessionStart with the proposal and the `update` command; Stop asks once more in that session if nobody settled them. Claude applies it with `update` (`{"id"}` takes the proposal, `{"id", "text"}` its own wording, which must not name what vanished, `{"id", "retire": true}` ends it). An anchor that comes back unflags the rule.
+- Bounded: one stat per path, package.json and the Makefile capped at 256 KB, one `listdir` of the anchor's own folder, read-only git with a 0.5 s timeout and `GIT_OPTIONAL_LOCKS=0`. Never a tree walk.
 
 ## Redaction
 
@@ -143,11 +146,12 @@ Values are **dropped, never masked**. A secret in the rule text or the enforce f
 | Command | Does |
 |---|---|
 | `add` | Takes JSON on stdin, never shell-quoted. Answers `added <id>`, `merged into <id>`, or `rejected: <reason>`. Rejects an enforce pattern that doesn't compile or doesn't match its own example |
-| `find <words>` | Lines on the same topic, from our rules and from human lines in every instruction file |
-| `replace-line` | Replaces one exact line in a named instruction file |
+| `find <words>` | Lines on the same topic, from our rules and from human lines in every instruction file, with a hint on `replaces` and `replace-line` |
+| `replace-line` | Puts a rule in place of one exact line of an instruction file (quote required) |
+| `update` | Applies a stale rule's proposal, or retires it (no quote; only for a rule flagged stale) |
 | `retire <id>` | Ends a rule |
 | `lesson list/resolve/dismiss` | Settles pending failures |
-| `check` | Dry run of conditions and anchors |
+| `check` | Dry run of conditions and anchors; writes nothing |
 | `render` | Rewrites our section and rule files (idempotent) |
 | `list` | Shows the rules |
 | `status` | What's kept and whether the plugin is healthy |
@@ -170,9 +174,10 @@ python3 "<plugin root>/scripts/nsit.py" <sub> <<'EOF'
 EOF
 ```
 
-- **`<sub>`** comes from the allowed list: `add`, `retire`, `find` (read-only), `replace-line`, `lesson`.
+- **`<sub>`** comes from the allowed list: `add`, `retire`, `find` (read-only), `replace-line`, `lesson`, `update`.
+- **Update guard:** `update` needs no quote and is allowed only for the id of an active rule flagged stale; anything else is denied.
 - **Lesson guard (E96):** `lesson` needs no quote (a lesson comes from an observed failure). `resolve` and `dismiss` are allowed only for a pending lesson id that exists; any other id or action is denied, with a pointer to `list`.
-- **Quote guard (E49):** for `add` and `retire`, the body's `quote` must be the person's own words from this session. The check uses the prompt hashes (every 5-word window of the quote, or a whole short prompt), and the transcript's user-typed text as a fallback. Otherwise the hook **denies**, telling Claude not to store text from files or tool output.
+- **Quote guard (E49):** for `add`, `retire` and `replace-line`, the body's `quote` must be the person's own words from this session. The check uses the prompt hashes (every 5-word window of the quote, or a whole short prompt), and the transcript's user-typed text as a fallback. Otherwise the hook **denies**, telling Claude not to store text from files or tool output.
 - **The path** is absolute and double-quoted. Its realpath must equal the realpath of the plugin root plus `/scripts/nsit.py`.
   - The plugin root comes from `CLAUDE_PLUGIN_ROOT` through one function, `paths.plugin_root()`.
   - The command template Claude is given comes from that same function.
@@ -205,7 +210,7 @@ solution/
   hooks/hooks.json      every event → hooks/run.sh <Event>
   hooks/run.sh          POSIX sh wrapper
   scripts/nsit.py       CLI entry (version guard, then nsit.cli); not bin/, which Claude Code puts on PATH
-  nsit/                 cli, hooks, paths, root, store, redact, failures, allow
+  nsit/                 cli, hooks, paths, root, store, redact, failures, allow, conditions, anchors, lifecycle, clean
   skills/remember/      (job 1)
 tests/                  repo root, python3 -m unittest discover -s tests
 ```

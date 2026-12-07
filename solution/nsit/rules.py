@@ -102,60 +102,146 @@ def add(store, data, root):
 
 
 def add_learned(store, root, data, lesson_id, anchors=None):
-    """A rule from a resolved failure lesson: no quote, sourced 'learned from a failed run'."""
+    """A rule from a resolved failure lesson: no quote, sourced 'learned from a failed run'.
+    The lesson's anchors are failure anchors: job 2 flags the rule stale once they exist."""
     return _add(store, root, data, {"who": LEARNED, "date": today(), "lesson": lesson_id}, anchors)
 
 
 LEARNED = "learned from a failed run"
 
 
-def _add(store, root, data, source, anchors=None):
-    from . import enforce  # enforce imports written, which imports this module
+NEAR_DUP = 0.8
+_STOPWORDS = {"a", "an", "the", "to", "for", "of", "in", "on", "and", "or", "with", "by", "is", "are", "be",
+              "it", "this", "that", "we", "our", "all", "always", "use", "do"}
+
+
+def topic_words(text):
+    return {w for w in re.findall(r"[\w./:@-]+", (text or "").lower(), re.U) if w not in _STOPWORDS}
+
+
+def near_duplicate(a, b):
+    """Word overlap (Jaccard) of two rule texts, ignoring filler words."""
+    wa, wb = topic_words(a), topic_words(b)
+    if not wa or not wb:
+        return False
+    return len(wa & wb) / float(len(wa | wb)) >= NEAR_DUP
+
+
+def _same_enforce(a, b):
+    if not isinstance(a, dict) or not isinstance(b, dict) or a.get("tool") != b.get("tool"):
+        return False
+    key = "pattern" if a.get("tool") == "Bash" else "glob"
+    return bool(a.get(key)) and a.get(key) == b.get(key)
+
+
+def _scope_key(scope):
+    return dup_key("", scope)[1:]
+
+
+def prepare(data, root, source, anchors=None):
+    """Validate the rule fields every writer shares. (rule dict without id, None) or (None, 'rejected: ...')."""
+    from . import anchors as anchor_mod, conditions, enforce  # enforce imports written, which imports this module
     text = _str(data.get("text"))
     if not text or "\n" in text:
-        return False, "rejected: text must be one non-empty line"
+        return None, "rejected: text must be one non-empty line"
     if len(text) > MAX_TEXT:
-        return False, "rejected: text is longer than {} characters; make it one short imperative line".format(MAX_TEXT)
-    problem = redact.check_record({"text": text, "enforce": data.get("enforce")})
+        return None, "rejected: text is longer than {} characters; make it one short imperative line".format(MAX_TEXT)
+    problem = redact.check_record({"text": text, "enforce": data.get("enforce"), "until": data.get("until")},
+                                  ("text", "enforce", "until"))
     if problem:
-        return False, problem
+        return None, problem
     scope, err = parse_scope(data.get("scope"), root)
     if err:
-        return False, "rejected: " + err
+        return None, "rejected: " + err
     spec = None
     if data.get("enforce") is not None:
         spec, err = enforce.validate(data.get("enforce"), root)
         if err:
-            return False, "rejected: " + err
-    why = _str(data.get("why")) or NOT_STATED
+            return None, "rejected: " + err
+    until, err = conditions.parse_until(data.get("until"), root)
+    if err:
+        return None, "rejected: " + err
+    rule = {"text": text, "why": _str(data.get("why")) or NOT_STATED, "scope": scope, "status": "active",
+            "source": source}
+    if spec:
+        rule["enforce"] = spec
+    if until:
+        rule["until"] = until
+    found = [dict(a, failure=True) for a in anchors or [] if isinstance(a, dict)]
+    for a in anchor_mod.extract(text, spec, scope, root):
+        if (a["kind"], a["name"]) not in [(x.get("kind"), x.get("name")) for x in found]:
+            found.append(a)
+    if found:
+        rule["anchors"] = found
+    commit = conditions.head_commit(root)
+    if commit:
+        rule["created_at_commit"] = commit
+    return rule, None
+
+
+def _replaces(data):
+    r = data.get("replaces")
+    if isinstance(r, str) and r.strip():
+        return [r.strip()]
+    return [x.strip() for x in r if isinstance(x, str) and x.strip()] if isinstance(r, list) else []
+
+
+def _add(store, root, data, source, anchors=None, placed=None):
+    rule, err = prepare(data, root, source, anchors)
+    if err:
+        return False, err
+    if placed:
+        rule["placed"] = placed
+    text, scope, spec = rule["text"], rule["scope"], rule.get("enforce")
     key = dup_key(text, scope)
-    result = {}
+    explicit = _replaces(data)
+    result = {"replaced": []}
 
     def change(d):
         rules = d.setdefault("rules", [])
-        for r in rules:
-            if r.get("status") == "active" and dup_key(r.get("text", ""), r.get("scope", {})) == key:
-                result["merged"] = r["id"]
-                if spec and not r.get("enforce"):
-                    r["enforce"] = spec
-                    result["enforce_added"] = True
-                return d
+        active = [r for r in rules if isinstance(r, dict) and r.get("status") == "active"]
+        missing = [i for i in explicit if i not in [r.get("id") for r in active]]
+        if missing:
+            result["missing"] = missing
+            return None
+        if not placed:
+            for r in active:
+                if r.get("id") not in explicit and dup_key(r.get("text", ""), r.get("scope", {})) == key:
+                    result["merged"] = r["id"]
+                    if spec and not r.get("enforce"):
+                        r["enforce"] = spec
+                        result["enforce_added"] = True
+                    return d
         rid = _new_id({r.get("id") for r in rules})
-        rule = {"id": rid, "text": text, "why": why, "scope": scope, "status": "active", "source": source}
-        if spec:
-            rule["enforce"] = spec
-        if anchors:
-            rule["anchors"] = anchors
+        old = [r for r in active if r.get("id") in explicit]
+        for r in active:  # automatic only within one scope, for a near-duplicate or the same enforce
+            if r in old or r.get("placed") or _scope_key(r.get("scope", {})) != _scope_key(scope):
+                continue
+            if near_duplicate(r.get("text", ""), text) or _same_enforce(r.get("enforce"), spec):
+                old.append(r)
+        for r in old:
+            r["status"] = "replaced"
+            r["replaced"] = {"by": rid, "date": today()}
+            result["replaced"].append((r["id"], r.get("source", {}).get("who"), r.get("text", "")))
+        rule["id"] = rid
         rules.append(rule)
         result["added"] = rid
         return d
 
     store.update(change)
+    if result.get("missing"):
+        return False, "rejected: no active rule {}; run find to see what is kept".format(", ".join(result["missing"]))
     if "merged" in result:
         store.append_history({"event": "merged", "id": result["merged"], "text": text})
         return True, "merged into " + result["merged"] + ("; enforce added" if result.get("enforce_added") else "")
     store.append_history({"event": "added", "id": result["added"], "text": text, "who": source["who"]})
-    return True, "added " + result["added"]
+    msg = "added " + result["added"]
+    for oid, who, otext in result["replaced"]:
+        store.append_history({"event": "replaced", "id": oid, "by": result["added"]})
+        msg += "\nreplaced {}: {}".format(oid, otext)
+        if who and who != source["who"]:  # E110: tell the person once, here
+            msg += "\nnote: that rule came from {}; tell the person it was replaced by this newer one".format(who)
+    return True, msg
 
 
 def retire(store, data):
@@ -187,6 +273,10 @@ def retire(store, data):
     return True, "retired " + result["id"]
 
 
+FIND_HINT = ("(If one of these says the same thing or the opposite: for a kept rule, run add with "
+             "\"replaces\": \"<id>\"; for a line in a file, run replace-line with that file, line number and text "
+             "as \"old\". Otherwise add a new rule.)")
+
 INSTRUCTION_FILES = ("CLAUDE.md", "CLAUDE.local.md", os.path.join(".claude", "CLAUDE.md"), "AGENTS.md")
 
 
@@ -216,14 +306,11 @@ def find(store, root, data):
     for r in store.read().get("rules", []):
         if r.get("status") == "active":
             s = score(r.get("text", ""))
-            if s >= need:
+            if s >= need and not r.get("placed"):  # a placed rule shows up as its file line
                 hits.append((s, "nsit {} ({}): {}".format(r["id"], r.get("scope", {}).get("kind", "project"), r["text"])))
     for path in instruction_files(root):
-        try:
-            with open(path, "r", encoding="utf-8", errors="replace") as f:
-                lines = f.read().splitlines()[:2000]
-        except OSError:
-            continue
+        from . import clean
+        lines = clean.file_lines(path)[:2000]
         rel = os.path.relpath(path, root)
         for i, line in enumerate(lines, 1):
             s = score(line)
@@ -232,4 +319,4 @@ def find(store, root, data):
     hits.sort(key=lambda h: -h[0])
     if not hits:
         return True, "nothing found"
-    return True, "\n".join(h[1] for h in hits[:20])
+    return True, "\n".join(h[1] for h in hits[:20]) + "\n" + FIND_HINT

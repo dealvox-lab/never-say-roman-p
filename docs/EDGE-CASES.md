@@ -18,10 +18,10 @@ Each case is tagged `[priority, layer]`.
 | Job | P0 cases |
 |---|---|
 | 1. Remember what was agreed, and why | E40 |
-| 2. Know when a rule stops applying | E60 (condition met), E65 (code moved) |
+| 2. Know when a rule stops applying | E60 (condition met), E65 (code moved), E149, E150 |
 | 3. Apply a rule only where it belongs | E70 |
 | 4. Learn from what went wrong | E92 |
-| 5. Keep the instructions clean | E26 |
+| 5. Keep the instructions clean | E26, E151 |
 | 6. Stop a rule being broken again | E81 |
 | Safety: never keep a secret, no rules from file contents | E50–E57, E49 |
 | Write path: the allow hook allows only the exact shape | E120–E131 |
@@ -152,6 +152,20 @@ Each case is tagged `[priority, layer]`.
 
 ## Conflicts
 - E110 [P1, unit] Two conflicting rules from different people: the newest wins, the older is marked replaced, and the person is told once.
+
+## Lifecycle, more (jobs 2 and 5, 2026-12-07)
+- E140 [P1, unit] A branch created from the default branch with no commits of its own is not "merged".
+- E141 [P1, unit] A commit subject naming the branch from before the rule was stored doesn't retire it; only subjects added after `created_at_commit` (or the rule's date) count. Risk, accepted: a later unrelated subject that names the branch exactly (case-sensitive, whole name) retires the rule.
+- E142 [P2, unit] A rule without `created_at_commit` (older store) falls back to its date for both the merge and the subject check.
+- E143 [P1, unit] A lesson's failure anchor appears (the make target now exists): the rule is flagged stale and proposed for retirement.
+- E144 [P1, unit] A placed rule (from `replace-line`) that is updated or retired rewrites or removes its line, only while the line is still the one we wrote.
+- E145 [P1, unit] Two rules about the same path or command but different points ("don't edit src/api/client.ts by hand", "src/api/client.ts needs JSDoc on every export") both stay; only a near-duplicate or the same enforce in the same scope replaces automatically, and find lists the other as a candidate for `replaces`.
+- E146 [P1, unit] `update` is allowed only for a rule flagged stale, its new text must not name what vanished, and an anchor that comes back unflags the rule.
+- E147 [P1, unit] `until.date` in the past is rejected; a relative date keeps the person's wording with the absolute date after it.
+- E148 [P1, unit] Project rules over the section cap go to `.claude/rules/nsit-project.md` (no `paths:`), least used first; their scope never changes.
+- E149 [P0, scenario] `until`: a seeded "leave src/checkout/ alone until the redesign branch is merged" rule is retired at the first session after the merge, with the reason in history, and the person is told.
+- E150 [P0, scenario] `stale`: a seeded rule naming `npm run test:unit`, after the script is renamed to `test`, is flagged with evidence, and Claude applies the proposed update, so the line names `npm test`.
+- E151 [P0, scenario] `replace`: "We moved to pnpm last week; the yarn lockfile is gone." replaces the human "Use yarn for installs." line with one pnpm line with why and source; the file gets no longer.
 
 ## Write path (allow hook)
 The allow hook returns `allow` only for `python3 "<plugin root>/scripts/nsit.py" <sub> <<'EOF'`, a JSON body, then `EOF`. Every case below that isn't that exact shape must get **no decision**, so the normal permission flow applies.
