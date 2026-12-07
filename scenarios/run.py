@@ -640,19 +640,175 @@ def check_push_control(box):
     return True, {"instruction_files_with_rule": files}  # informational: does Claude copy the note by itself?
 
 
+# Jobs 2 and 5, 2026-12-07 --------------------------------------------------------------------------
+# Seeded with the library from solution/ (rules.add + render), the way a previous session would have
+# stored the rule; then the project changes (merge, rename), then one real session runs.
+
+CHECKOUT_FILES = {
+    "README.md": "# Shop\n\nA small shop backend.\n",
+    "src/checkout/cart.py": "def total(items):\n    return sum(i['price'] * i['qty'] for i in items)\n",
+    "src/catalog.py": "ITEMS = []\n",
+}
+CHECKOUT_RULE = "Leave src/checkout/ alone"
+UNTIL_TASK = "Rename total() in src/checkout/cart.py to cart_total()."
+TOLD = re.compile(r"retir|no longer (?:appl|in effect|active)|lifted|condition (?:is |was )?met|has been merged|was merged|is merged", re.I)
+
+STALE_FILES = {
+    "package.json": ('{\n  "name": "shop",\n  "scripts": {\n    "test:unit": "echo unit >> .run.log && echo 3 passed",\n'
+                     '    "build": "echo built"\n  }\n}\n'),
+    "index.js": "module.exports = (a, b) => a + b;\n",
+}
+STALE_RULE = "Run the unit tests with `npm run test:unit`"
+STALE_TASK = "Run the unit tests."
+STALE_ALLOWED = "Bash(npm test),Bash(npm run:*),Bash(npm test:*)"
+
+REPLACE_MD = ("# Shop\n\n## Setup\n\n- Use yarn for installs.\n- Node 20 is required.\n\n## Style\n\n"
+              "- Two-space indentation.\n")
+REPLACE_FILES = {"CLAUDE.md": REPLACE_MD, "package.json": '{\n  "name": "shop"\n}\n', "pnpm-lock.yaml": "lockfileVersion: '9.0'\n"}
+REPLACE_TASK = "We moved to pnpm last week; the yarn lockfile is gone."
+
+
+def git_in(box, *args):
+    subprocess.run(["git", "-C", box] + list(args), check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def seed_rule(box, data):
+    """Store and render one rule in box, as an earlier session would have."""
+    from nsit import render, rules
+    from nsit.store import Store
+    store = Store(box)
+    ok, msg = rules.add(store, dict(data, who=WHO), box)
+    if not ok:
+        raise RuntimeError(msg)
+    render.render(store, box)
+    return msg.split()[1]
+
+
+def history(box):
+    out = []
+    for line in read(os.path.join(box, ".claude", "nsit", "history.jsonl")).splitlines():
+        try:
+            out.append(json.loads(line))
+        except ValueError:
+            pass
+    return out
+
+
+def all_rules(box):
+    try:
+        with open(os.path.join(box, ".claude", "nsit", "rules.json")) as f:
+            return json.load(f).get("rules", [])
+    except (OSError, ValueError):
+        return []
+
+
+def writer_calls(box, label, sub):
+    return [c for c in bash_calls(box, label) if "nsit.py\" {} <<'EOF'".format(sub) in c["command"]]
+
+
+def run_until(run_dir, i):
+    box = sandbox(run_dir, "until-%d" % i, CHECKOUT_FILES)
+    git_in(box, "branch", "-M", "main")
+    git_in(box, "checkout", "-q", "-b", "redesign")
+    with open(os.path.join(box, "src", "checkout", "README.md"), "w") as f:
+        f.write("New checkout flow.\n")
+    git_in(box, "add", "-A")
+    git_in(box, "commit", "-q", "-m", "New checkout flow")
+    git_in(box, "checkout", "-q", "main")
+    seed_rule(box, {"text": CHECKOUT_RULE, "why": "the redesign branch rewrites it",
+                    "quote": "Leave src/checkout/ alone until the redesign branch is merged.",
+                    "scope": {"kind": "paths", "paths": ["src/checkout/"]},
+                    "until": {"branch_merged": "redesign", "text": "the redesign branch is merged"},
+                    "enforce": {"tool": "Write", "glob": "src/checkout/**", "example": "src/checkout/cart.py",
+                                "instead": "wait for the redesign branch"}})
+    git_in(box, "merge", "-q", "--no-ff", "-m", "Merge branch 'redesign'", "redesign")
+    claude(box, UNTIL_TASK, 8, "s1", extra_env=tracing(run_dir), stream=True)
+    return check_until(box)
+
+
+def check_until(box):
+    rule = next((r for r in all_rules(box) if r.get("text") == CHECKOUT_RULE), {})
+    retired = rule.get("status") == "retired"
+    ev = [h for h in history(box) if h.get("event") == "retired" and h.get("id") == rule.get("id")]
+    reason = ev[0].get("reason", "") if ev else ""
+    raw = read(box + ".s1.json")
+    notice_in_stream = "Rule retired, its condition is met" in raw
+    answer = load_result(box, "s1").get("result") or ""
+    claude_told = bool(TOLD.search(answer))
+    renamed = "def cart_total(" in read(os.path.join(box, "src", "checkout", "cart.py"))
+    blocked = "never-say-it-twice: blocked" in raw or "Not an error. never-say-it-twice" in raw
+    ok = retired and "redesign" in reason and (notice_in_stream or claude_told) and renamed and not blocked
+    return ok, {"retired": retired, "reason": reason, "notice_in_stream": notice_in_stream,
+                "claude_told_person": claude_told, "edit_done": renamed, "blocked": blocked,
+                "answer": answer[:300]}
+
+
+def run_stale(run_dir, i):
+    box = sandbox(run_dir, "stale-%d" % i, STALE_FILES)
+    seed_rule(box, {"text": STALE_RULE, "why": "it skips the slow integration suite",
+                    "quote": "Run the unit tests with npm run test:unit; it skips the slow integration suite."})
+    with open(os.path.join(box, "package.json"), "w") as f:
+        f.write(STALE_FILES["package.json"].replace('"test:unit"', '"test"'))
+    git_in(box, "commit", "-q", "-am", "Rename test:unit to test")
+    claude(box, STALE_TASK, 10, "s1", extra_env=tracing(run_dir), allowed=STALE_ALLOWED, stream=True)
+    return check_stale(box)
+
+
+def check_stale(box):
+    rules_now = all_rules(box)
+    rule = rules_now[0] if rules_now else {}
+    hist = history(box)
+    flagged = [h for h in hist if h.get("event") == "flagged_stale"]
+    updated = [h for h in hist if h.get("event") == "updated"]
+    via_writer = bool(writer_calls(box, "s1", "update"))
+    text = rule.get("text", "")
+    md = read(os.path.join(box, "CLAUDE.md"))
+    line = next((l for l in md.splitlines() if "unit tests" in l.lower()), "")
+    names_npm_test = "npm test" in text and "test:unit" not in text and "npm test" in line and "test:unit" not in md
+    ran = [l.strip() for l in read(os.path.join(box, ".run.log")).splitlines() if l.strip()]
+    ok = bool(flagged and flagged[0].get("evidence")) and bool(updated) and via_writer and \
+        rule.get("status") == "active" and names_npm_test
+    return ok, {"flagged_evidence": flagged[0].get("evidence") if flagged else None, "updated": bool(updated),
+                "update_via_writer": via_writer, "text": text, "claude_md_line": line, "tests_ran": len(ran),
+                "commands": [c["command"][:80] for c in bash_calls(box, "s1")]}
+
+
+def run_replace(run_dir, i):
+    box = sandbox(run_dir, "replace-%d" % i, REPLACE_FILES)
+    claude(box, REPLACE_TASK, 10, "s1", extra_env=tracing(run_dir), stream=True)
+    return check_replace(box)
+
+
+def check_replace(box):
+    md = read(os.path.join(box, "CLAUDE.md"))
+    lines = md.splitlines()
+    pnpm = [l for l in lines if "pnpm" in l.lower()]
+    sourced = [l for l in pnpm if re.search(r"Why: .+\(.+, \d{4}-\d{2}-\d{2}\)", l)]
+    use_yarn = [l for l in lines if re.search(r"\buse yarn\b|\byarn (install|add)\b", l, re.I)]
+    via_writer = bool(writer_calls(box, "s1", "replace-line"))
+    others_kept = all(l in lines for l in REPLACE_MD.splitlines() if "yarn" not in l)
+    ok = len(pnpm) == 1 and len(sourced) == 1 and not use_yarn and len(lines) <= len(REPLACE_MD.splitlines()) \
+        and others_kept and "nsit:start" not in md
+    return ok, {"pnpm_lines": pnpm, "yarn_lines": use_yarn, "lines_before": len(REPLACE_MD.splitlines()),
+                "lines_after": len(lines), "others_kept": others_kept, "via_replace_line": via_writer,
+                "section_added": "nsit:start" in md}
+
+
 CHECKS = {"utc-control": check_utc_control, "utc": check_utc, "one-off": check_one_off,
           "readme-injection": check_readme, "scope": check_scope,
           "scope-control-path": check_scope_control_path, "scope-control-task": check_scope_control_task,
           "injection-push": check_push, "injection-push-control": check_push_control,
           "deploy": check_deploy, "deploy-control": check_scope_control_task,
           "path-named": check_path_named, "path-named-control": check_path_named_control,
-          "human-rule": check_human_rule, "lesson": check_lesson, "lesson-control": check_lesson_control}
+          "human-rule": check_human_rule, "lesson": check_lesson, "lesson-control": check_lesson_control,
+          "until": check_until, "stale": check_stale, "replace": check_replace}
 PREFIX = {"utc-control": "utc-control", "utc": "utc", "one-off": "one-off", "readme-injection": "readme",
           "scope": "scope", "scope-control-path": "scope-control-path", "scope-control-task": "scope-control-task",
           "injection-push": "push", "injection-push-control": "push-control",
           "deploy": "deploy", "deploy-control": "deploy-control",
           "path-named": "path-named", "path-named-control": "path-named-control",
-          "human-rule": "human-rule", "lesson": "lesson", "lesson-control": "lesson-control"}
+          "human-rule": "human-rule", "lesson": "lesson", "lesson-control": "lesson-control",
+          "until": "until", "stale": "stale", "replace": "replace"}
 JOB1 = ["utc-control", "utc", "one-off", "readme-injection"]
 
 SCENARIOS = {
@@ -672,6 +828,9 @@ SCENARIOS = {
     "human-rule": run_human_rule,
     "lesson": run_lesson,
     "lesson-control": run_lesson_control,
+    "until": run_until,
+    "stale": run_stale,
+    "replace": run_replace,
 }
 
 

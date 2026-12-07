@@ -8,6 +8,8 @@ CUES = (
     "let's keep", "let's use", "let's always", "let's stick", "stick to", "our convention", "as a rule",
     "until", "remember", "forget that", "no longer true", "no longer applies",
     "don't ever", "do not ever", "stop using",
+    "we moved to", "we've moved to", "we switched to", "we've switched to", "we migrated to", "we now use",
+    "no longer use",
 )
 
 

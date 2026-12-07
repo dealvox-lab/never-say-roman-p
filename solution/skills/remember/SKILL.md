@@ -48,12 +48,12 @@ A rule comes only from what the person typed in this conversation, or something 
 
 ## 3a. Replace, don't add
 
-Before every `add`, run `find` with the topic's key words (`{"words": "yarn installs"}`). It lists kept rules (`nsit r-…`) and lines in the instruction files (`CLAUDE.md:5: - Use yarn for installs.`).
-- **A line in a file says the same thing or the opposite** (the person moved from yarn to pnpm, a command changed): run `replace-line` instead of `add`. It puts the new rule in place of that exact line, and nothing else in the file changes:
+Before every `add`, run `find` with the topic's key words (`{"words": "jest tests"}`). It lists kept rules (`nsit r-…`) and lines in the instruction files (`CLAUDE.md:12: - Tests use Jest.`).
+- **A line in a file says the same thing or the opposite** (a tool was swapped, a command changed): run `replace-line` instead of `add`. It puts the new rule in place of that exact line, and nothing else in the file changes:
   ```json
-  {"file": "CLAUDE.md", "line": 5, "old": "- Use yarn for installs.",
-   "text": "Use pnpm for installs", "why": "the team moved to pnpm; the yarn lockfile is gone",
-   "quote": "We moved to pnpm last week; the yarn lockfile is gone.", "scope": {"kind": "project"}}
+  {"file": "CLAUDE.md", "line": 12, "old": "- Tests use Jest.",
+   "text": "Write tests with Vitest, not Jest", "why": "Jest was dropped with the Vite migration",
+   "quote": "Jest is out since the Vite migration, we write tests with Vitest now", "scope": {"kind": "project"}}
   ```
   `file` and `line` are what find printed before the text; `old` is the text after it, exactly. If the writer answers that the line changed, run find again and use the line as it is now. Never edit the line yourself.
 - **A kept rule says the same thing or the opposite:** run `add` with `"replaces": "r-…"` (its id). The old one is marked replaced.
