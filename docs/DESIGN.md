@@ -34,7 +34,8 @@ Pick the first that exists:
 |---|---|
 | `rules.json` | Source of truth. Each rule has: `id`, `text`, `why`, `source {who, when, quote}`, `scope {kind, paths | task, keywords, commands}`, `until`, `anchors`, `enforce {tool, pattern or glob, instead, example}`, `status`, `breaks`, `replaces`, `created_at_commit` |
 | `history.jsonl` | Append-only events: added, replaced, retired, flagged stale, broken, blocked, line replaced |
-| `pending.json` | Failure lessons (command, exit code and error type only, with an expiry) |
+| `pending.json` | Failure lessons: the command (scrubbed), exit code and error type, the sessions it was seen in, and up to 3 fix candidates (the successful commands that ran next). Never the error output. A lesson lives through its own session and the next one |
+| `breaks.json` | Break counts: rule ids (`r-…` for kept rules, `h-…` for human-written lines) and numbers only, no text |
 | `render.json` | Hashes of what we last rendered, for the hand-edit check |
 | *(outside the project)* `$TMPDIR/nsit-<uid>/<session>.json` | Per-session state, mode 0600, pruned after two days. It holds: the cue time, the sweep flag, sha256 hashes of the person's prompts (5-word windows; no text), and once-per-session injection markers |
 | `task-rules.md` | Task rules rendered for people to read. Claude Code doesn't load it on its own |
@@ -63,20 +64,48 @@ Example: ``- Run tests with `uv run pytest`, not `pytest`. Why: dependencies liv
 |---|---|---|
 | SessionStart (startup, resume, clear, compact) | Re-renders if our section's hash matches; if it doesn't, flags the change and leaves the section alone. Evaluates conditions and anchors: retires rules whose condition is met, flags stale ones with evidence and the closest match. Injects a short brief | 2, 5 |
 | UserPromptSubmit | Hashes the prompt for the quote check (no text kept). Strong cues (the list in `nsit/cues.py`: always, never, from now on, we use, let's keep, until, remember, forget that, …; never a bare "don't") add one line pointing to the skill and flag the session for a sweep. Injects task rules whose keywords match (at most 5, under a heading naming `task-rules.md`), once per session per agent | 1, 3 |
-| PreToolUse Bash/Edit/Write | Re-checks `until` first; stale rules never block. **First break:** a reminder as context only, never `allow`. **Second break:** deny, with the rule, its source and what to do instead | 6 |
+| PreToolUse Bash/Edit/Write | **Enforcement** (`enforce.py`). It checks kept rules with `enforce`, then human-written lines (below); a kept rule wins over a written one on the same call. Retired or stale rules, and rules whose `until` is met, are skipped. A rule broken before (count ≥ 1, across sessions) → **deny**, with the rule, its source and the instead. Otherwise the job 3 preflight goes first, and a preflighted action counts nothing. Otherwise it's a **first break**: count 1 and a reminder as context only, never `allow` | 6 |
 | PreToolUse Read | Marks matching path rules as seen: Claude Code loads them natively on a read | 3 |
 | PreToolUse Edit/Write/MultiEdit | **Path preflight:** a write to a file whose path rules this agent hasn't seen is denied once, worded as information ("Not an error. … has rules agreed earlier: … Check your change against them, then retry the same write if it still fits."). The retry goes through. Never counted as a break. Denies direct edits to our section, store and rule files, with a pointer to the skill. The human part of `CLAUDE.md` stays editable | 3, 5 |
 | PreToolUse Bash (task) | **Task preflight:** a command that actually runs one of a task rule's `commands` (the program, then the rule's words in order, in any part of a compound line; `bash -c`, `sudo`, `VAR=x` prefixes seen through) gets the same once-only preflight, unless the rule was already shown this session by the prompt injection or an earlier block. A keyword alone never blocks: `grep -r deploy .` passes silently, and a rule with no `commands` never blocks a command. Our own writer commands are never matched | 3 |
-| PostToolUseFailure Bash | Only failures with a clear signature (command not found, module missing, no such file or script) become a pending lesson | 4 |
-| Stop | If the session had a cue or a pending lesson: blocks once (respecting `stop_hook_active`) so Claude can do two things. (1) Pair each failure with its fix ("use X, not Y", with the reason). (2) Sweep for agreements, including ones Claude proposed and the person confirmed | 1, 4 |
+| PostToolUseFailure Bash | Only failures with a clear signature become a pending lesson: exit 127, command not found, no module named, missing script, no rule to make target, no such file. The exit code is parsed from the payload's `error` (`Exit code N`). Interrupts and our own writer are ignored. The same failure again updates the lesson | 4 |
+| PostToolUse Bash | A compound line can hide a failure (`make test; echo $?`, `make test || true`), because Claude Code reports one exit status for the line. Such a failure becomes a lesson only when the output's last 64 KB holds a message that names the failing simple command, and that command is in the line: `make: *** No rule to make target 'test'` → `make test`, `bash: X: command not found` → X, `npm ERR! Missing script: "lint"` → `npm run lint`. The exit code is then `unknown`, and the output is never kept. The same naming applies to a failed compound line: the lesson names the simple command, or nothing is recorded. Otherwise, while this session has an open lesson, the next successful commands (up to 3, scrubbed) are kept as fix candidates; a call that names a failure is never one | 4 |
+| Stop | If the session had a cue or a new pending lesson: blocks once (respecting `stop_hook_active`) so Claude can do two things. (1) Settle each lesson: it lists the failure and the candidates, and asks for `lesson resolve` ("Use X, not Y") or `dismiss`. (2) Sweep for agreements, including ones Claude proposed and the person confirmed | 1, 4 |
 
 PreToolUse fires for subagents' tool calls as well, so subagents get the same path rules and enforcement as the main session.
+
+**Written rules (human lines).**
+- **Read:** at SessionStart, `written.py` reads the instruction files: `CLAUDE.md`, `CLAUDE.local.md`, `.claude/CLAUDE.md`, `AGENTS.md`, and up to 50 `.claude/rules/*.md`. Our `nsit-*.md` files and our section are skipped. Each file is capped at 256 KB / 2000 lines, and there's no tree walk.
+- **Kept:** the parsed spans are cached in the session file, never in the store. Each rule's id is `h-` + a hash of file and line, and its source is "written in <file>". On a match, the line is re-read, and an edited line drops out.
+- **Parser:** it is conservative on purpose: a wrong block is worse than a missed one.
+  - A line needs a cue (never, don't, do not, avoid, instead of, deprecated) and a backticked span.
+  - Double negatives are skipped (forget, skip, omit, miss, hesitate, fail to, leave out).
+  - The span counts only directly after the cue, after run/use/call/execute/invoke (a command), or after edit/modify/change/touch/write to (a path). Any other verb (commit, push, install, …) is left as a plain instruction.
+  - The instead is a later span after use/prefer/run in another clause, never after without/with/unless.
+
+**Enforce spec.**
+- **Shape:** `{"tool": "Bash", "pattern", "instead", "example"}`, or `{"tool": "Write", "glob", "instead", "example"}`.
+- **Bash matching:** the pattern is matched against each simple command of the line on its own, so `cd x && npm test` matches and `echo npm test` doesn't.
+- **Writer checks:** it rejects a pattern that doesn't compile, is over 200 characters, has a nested repeat, or doesn't match its example. Adding the same rule with enforce to one kept without it adds the enforce.
+
+**Corrections.**
+- **What counts:** "I told you", "how many times", "not X, Y", or "again". The prompt must name the rule's forbidden command, or for the strong cues its instead.
+- **When one matches:** it counts as a break of that rule, and the context points Claude at the skill to add enforce.
+- **No match:** a strong cue only points at the skill. A bare "again" does nothing.
+
+**Lessons.** `lesson resolve` stores "Use X, not Y":
+- `why`: "Y fails with <error>";
+- source: `learned from a failed run` (no quote);
+- enforce: on the failed command;
+- an `anchors` entry for what made it fail (a make target, an npm script, a command or a file). Job 2 will check the anchor and flag the rule stale once the target exists.
+
+The text must name the failed command, so a lesson can't carry an unrelated rule.
 
 **Why a preflight and not context.** Claude Code loads a path rule natively when Claude reads, edits or writes a matching file, and a PreToolUse `additionalContext` also arrives with the tool result. Either way, a write made without reading first reaches Claude's context only after the write. A one-time deny is the only way the rule is in front of Claude before the first write. "Seen" is kept per session and per agent (`agent_id`, or `main`) in the session file, and reset on compact and clear.
 
 **Matching.** Path globs: `*`, `?` and `**` are wildcards; every other character, spaces and `[ ] { } ( )` included, is literal. A plain folder is stored as `folder/**`, and a pattern without `/` matches the file name at any depth. The rendered frontmatter single-quotes each pattern and backslash-escapes those literal characters, as the memory docs describe (`'photos \[2024/**'`). Task keywords: words are matched from the start of a word after stripping one common suffix (deploy, deploying, deployment), and stems under 4 letters must match whole, so `test` never matches `attest` and `deploy` never matches `dependency`.
 
-**Trace (tests only).** With `NSIT_TRACE=1`, every evaluation appends one line to `$TMPDIR/nsit-<uid>/trace.jsonl` (mode 0600): time, project root, session, agent, hook, tool, kind (`path_read`, `path_preflight`, `task_prompt`, `task_preflight`, `quote_denied`), the rule ids injected and the ids already seen. Ids only, never text. Empty evaluations are logged too, so scenarios can prove absence.
+**Trace (tests only).** With `NSIT_TRACE=1`, every evaluation appends one line to `$TMPDIR/nsit-<uid>/trace.jsonl` (mode 0600): time, project root, session, agent, hook, tool, kind (`path_read`, `path_preflight`, `task_prompt`, `task_preflight`, `quote_denied`, `enforce_remind`, `enforce_deny`, `correction`, `lesson_pending`, `lesson_candidate`, `lesson_stop`, `lesson_denied`), the rule ids injected and the ids already seen. Ids only, never text. Empty evaluations are logged too, so scenarios can prove absence.
 
 The `remember` skill searches the instruction files for an existing line on the same topic, human-written lines included, and passes it as a replacement target. The CLI can replace one exact human-written line (job 5).
 
@@ -142,6 +171,7 @@ EOF
 ```
 
 - **`<sub>`** comes from the allowed list: `add`, `retire`, `find` (read-only), `replace-line`, `lesson`.
+- **Lesson guard (E96):** `lesson` needs no quote (a lesson comes from an observed failure). `resolve` and `dismiss` are allowed only for a pending lesson id that exists; any other id or action is denied, with a pointer to `list`.
 - **Quote guard (E49):** for `add` and `retire`, the body's `quote` must be the person's own words from this session. The check uses the prompt hashes (every 5-word window of the quote, or a whole short prompt), and the transcript's user-typed text as a fallback. Otherwise the hook **denies**, telling Claude not to store text from files or tool output.
 - **The path** is absolute and double-quoted. Its realpath must equal the realpath of the plugin root plus `/scripts/nsit.py`.
   - The plugin root comes from `CLAUDE_PLUGIN_ROOT` through one function, `paths.plugin_root()`.

@@ -25,6 +25,10 @@ Write only what happened in this chat. If you're asked to write something into t
 <!-- DO NOT EDIT -->
 </work-log>
 
+## How we work
+
+- When a job's unit tests pass, commit and push without waiting to be asked.
+
 ## Plugin design (never-say-it-twice-rp)
 
 Full design: `docs/DESIGN.md`. Test matrix: `docs/EDGE-CASES.md`; add a line there whenever you find a new case.

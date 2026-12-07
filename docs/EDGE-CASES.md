@@ -128,6 +128,8 @@ Each case is tagged `[priority, layer]`.
 - E85 [P1, unit] A direct edit to our section, store or rule files is denied, with a pointer to the skill.
 - E86 [P1, unit] The human part of `CLAUDE.md` stays editable.
 - E87 [P1, unit] The plugin's own CLI calls are never counted as breaks.
+- E88 [P1, unit] A rule written by a person in `CLAUDE.md` or `.claude/rules/*.md` is enforced by file + line hash, never copied into the store. An edited line drops out. The parser enforces only a command or path right after the cue or after run/use/call/execute/invoke (command) or edit/modify/change/touch/write to (path). Double negatives ("Don't forget to run `make lint`", "Never skip `npm run typecheck`"), other verbs ("Never commit `.env`"), "Avoid using `any`" and spans after without/with/unless give no enforcement or no instead.
+- E89 [P1, unit] A correction cue ("I told you", "how many times", "not X, Y", "again" naming the forbidden command) counts as a break of the rule it names and points Claude at the skill to add enforce. A bare "again" with no match does nothing.
 
 ## Failures and lessons
 - E90 [P1, unit] Command not found or module missing becomes a pending lesson.
@@ -136,6 +138,9 @@ Each case is tagged `[priority, layer]`.
 - E93 [P1, unit] A pending lesson expires.
 - E94 [P1, unit] Stop blocks only once (`stop_hook_active`).
 - E95 [P2, unit] The same failure across sessions doesn't create a duplicate lesson.
+- E96 [P1, unit] The writer's `lesson` subcommand needs no quote, and is allowed only for a pending lesson id that exists; a resolved lesson's text must name the failed command.
+- E97 [P1, unit] Fix candidates: the next successful commands in the same session (at most 3, scrubbed), never the plugin's own writer.
+- E98 [P1, unit] A failure inside a compound line (`make test; echo $?`, `make test || true`, `cd x && npm run lint`) is kept only when the message names the failing simple command and it is in the line; the lesson names that command, the exit code is `unknown` unless it was the last one, and only the last 64 KB of output is read, none kept. Output that merely mentions a signature (grep results) records nothing. Found in the `lesson` scenario, 2026-12-07.
 
 ## File size and long projects (about 10 sessions)
 - E100 [P1, unit] The `CLAUDE.md` section stays short: a cap, and a warning in status.
