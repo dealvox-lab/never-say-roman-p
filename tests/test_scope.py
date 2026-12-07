@@ -86,6 +86,36 @@ class StemTest(unittest.TestCase):
         self.assertFalse(self.hits("make deploy", "make smoke && echo deploy"))
 
 
+class RunsCommandTest(unittest.TestCase):
+    """E73: a Bash command matches a task rule only when it runs one of the rule's commands."""
+
+    def test_runs(self):
+        for line in ("make deploy", "make deploy ENV=staging", "cd app && make deploy", "make smoke; make deploy",
+                     "ENV=prod make deploy", "sudo -E make deploy", "make -C infra deploy",
+                     "make test | tee log && make deploy 2>&1", "echo $(make deploy)", "bash -c 'make deploy'",
+                     "/usr/bin/make deploy", "make smoke\nmake deploy"):
+            self.assertTrue(match.runs("make deploy", line), line)
+        for line in ("./deploy.sh", "scripts/deploy.sh staging", "bash scripts/deploy.sh", "sh ./deploy.sh"):
+            self.assertTrue(match.runs("deploy.sh", line), line)
+
+    def test_mentions_do_not_run(self):
+        for line in ("grep -r deploy .", "grep -rn 'make deploy' .", "git log --grep deploy",
+                     "echo make deploy", "cat deploy.sh", "make smoke", "make deployment-docs",
+                     "git commit -m 'make deploy works'", "ls > deploy", "vim Makefile # make deploy",
+                     "make smoke > make"):
+            self.assertFalse(match.runs("make deploy", line), line)
+        self.assertFalse(match.runs("deploy.sh", "cat deploy.sh"))
+        self.assertFalse(match.runs("deploy.sh", "grep -r deploy.sh ."))
+
+    def test_no_commands_never_match(self):
+        scope = {"kind": "task", "task": "deploying", "keywords": ["deploy"], "commands": []}
+        self.assertEqual(match.rule_commands(scope), [], "no fallback to keywords")
+
+    def test_odd_input_never_raises(self):
+        for line in ("echo 'unclosed", "", "&&", ";;;", "$(", "make deploy\\"):
+            match.runs("make deploy", line)
+
+
 class ScopeHookBase(HookBase):
     def setUp(self):
         super().setUp()
@@ -218,6 +248,28 @@ class TaskRuleTest(ScopeHookBase):
     def test_bash_after_prompt_injection_is_not_denied(self):
         self.prompt("deploy to staging")
         self.assertIsNone(self.bash("make deploy"))
+        self.assertEqual([(t["kind"], t["ids"], t.get("seen")) for t in self.traced()][-1],
+                         ("task_preflight", [], [self.ids["deploy"]]), "matched, but already shown")
+
+    def test_prompt_after_bash_block_is_not_injected_again(self):
+        self.assertEqual(self.bash("make deploy")["hookSpecificOutput"]["permissionDecision"], "deny")
+        self.assertIsNone(self.prompt("deploy to staging"), "the block already showed the rule")
+
+    def test_keyword_only_command_passes_silently(self):
+        for line in ("grep -r deploy .", "git log --grep deploy", "cat deploy.sh", "echo 'make deploy'"):
+            self.assertIsNone(self.bash(line), line)
+        self.assertTrue(all(t["ids"] == [] for t in self.traced() if t["kind"] == "task_preflight"))
+        out = self.bash("make deploy")
+        self.assertEqual(out["hookSpecificOutput"]["permissionDecision"], "deny", "nothing was used up")
+
+    def test_rule_without_commands_never_blocks_bash(self):
+        ok, msg = rules.add(self.store, {"text": "Tag the release in the changelog", "why": "support reads it",
+                                         "quote": "When releasing, tag it in the changelog",
+                                         "scope": {"kind": "task", "task": "releasing", "keywords": ["release"]}},
+                            self.cwd)
+        self.assertTrue(ok, msg)
+        self.assertIsNone(self.bash("./release.sh && git push --tags"))
+        self.assertIsNone(self.bash("release"))
 
     def test_at_most_five(self):
         for i in range(7):

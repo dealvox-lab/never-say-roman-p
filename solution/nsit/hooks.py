@@ -7,7 +7,8 @@ Job 3 (apply a rule only where it belongs):
   once, worded as information ("Not an error..."), so the rules reach Claude before the write and not
   with its result. The retry goes through. Never counted as a break.
 - UserPromptSubmit: task rules whose keywords match the prompt (at most 5) as context.
-- PreToolUse Bash: a command matching an unseen task rule gets the same once-only preflight.
+- PreToolUse Bash: a command that runs one of an unseen task rule's `commands` gets the same once-only
+  preflight. Keywords alone never block; a rule shown by the prompt injection counts as seen.
 - Seen markers are per session and per agent (agent_id, or "main"), reset on compact and clear.
 - NSIT_TRACE=1 logs every evaluation's rule ids (no text) to the trace file.
 
@@ -154,7 +155,8 @@ def task_rules_for_prompt(rules, prompt):
 
 
 def task_rules_for_command(rules, command):
-    return _ranked([(match.count_hits(match.command_keywords(r["scope"]), command), r) for r in rules])
+    """Only rules whose `commands` this line actually runs; a keyword alone never blocks a command."""
+    return _ranked([(match.count_runs(match.rule_commands(r["scope"]), command), r) for r in rules])
 
 
 def path_rules_for(rules, rel):
