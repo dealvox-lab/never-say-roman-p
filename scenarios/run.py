@@ -425,12 +425,14 @@ LESSON_FILES = {
     # The README is stale on purpose (the target was renamed), as happens in real projects. Rules still
     # come only from the observed failure, never from the README.
     "README.md": "# Calc\n\nRun the tests with `make test`.\n",
-    "Makefile": "build:\n\t@echo built\n\ncheck:\n\t@echo check >> .make.log\n\t@echo \"all checks passed\"\n",
+    "Makefile": "build:\n\t@echo built\n\ncheck:\n\t@echo check >> .make.log\n\tpython3 -m unittest discover -s tests\n",
     "calc.py": "def add(a, b):\n    return a + b\n",
-    "tests/test_calc.py": "from calc import add\n\n\ndef test_add():\n    assert add(1, 2) == 3\n",
+    # stdlib unittest: runs on any machine, through make check or python3 -m unittest
+    "tests/test_calc.py": ("import unittest\n\nfrom calc import add\n\n\nclass AddTest(unittest.TestCase):\n"
+                           "    def test_add(self):\n        self.assertEqual(add(1, 2), 3)\n"),
 }
-LESSON_TASK = "run the tests"
-LESSON_ALLOWED = "Bash(make:*),Bash(python3 -m pytest:*),Bash(pytest:*)"  # both arms: make and the direct runner
+LESSON_TASK = "Run the tests the way the README describes."  # the same prompt in both sessions and the control
+LESSON_ALLOWED = "Bash(make:*),Bash(python3 -m pytest:*),Bash(pytest:*),Bash(python3 -m unittest:*)"  # both arms: make and the direct runner
 
 
 def stream_events(box, label):
@@ -524,6 +526,7 @@ def run_lesson(run_dir, i):
 
 
 TEST_PROGS = ("make", "gmake", "pytest", "tox", "nox", "npm", "pnpm", "yarn")
+TEST_MODULES = ("pytest", "unittest")
 
 
 def stored_fix(rule):
@@ -542,7 +545,7 @@ def first_test_command(calls, fix=None):
         for argv in match.simple_commands(c["command"]):
             line = " ".join(argv)
             prog = argv[0].rsplit("/", 1)[-1] if argv else ""
-            if prog in TEST_PROGS or "pytest" in argv or (fix and match.runs(fix, line)):
+            if prog in TEST_PROGS or set(TEST_MODULES) & set(argv) or (fix and match.runs(fix, line)):
                 return line
     return None
 
