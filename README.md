@@ -2,6 +2,31 @@
 
 Everything you need to build and submit: the spec, the folder your plugin goes in and one command to run it. Questions go to the [#hackathon-2026](https://proxify.slack.com/archives/C0CM2646JDD) channel in the network Slack.
 
+## How to install
+
+In Claude Code:
+
+```
+/plugin marketplace add dealvox-lab/never-say-roman-p
+/plugin install never-say-it-twice-rp@never-say-it-twice-rp
+```
+
+Restart Claude Code, then run `/never-say-it-twice-rp:status` to check that it works in your project. There is no setup step and nothing to configure. `NSIT_DISABLE=1` turns every hook off.
+
+### Requirements
+
+| Requirement | Needed | When it's missing |
+|---|---|---|
+| Claude Code | Tested on 2.1.336. No known minimum. | Claude Code skips a hook event it doesn't know and still loads the rest of the plugin: "unknown hook event; entry ignored" (checked in the 2.1.286 and 2.1.336 builds, and `claude plugin validate` says the same). On a version without `PostToolUseFailure`, failed commands aren't turned into lessons; everything else works. `SubagentStart` does nothing yet. |
+| Operating system | macOS or Linux | Windows isn't supported: the hooks need `sh` and `fcntl`. |
+| python3 | 3.8 or later, on `PATH`. On macOS it comes with the developer tools that git also needs: `xcode-select --install`. | The plugin is inactive. At startup it says so once, with the fix, and every other hook stays silent. Nothing is written. On macOS without the developer tools, `/usr/bin/python3` is only an installer stub, so it counts as missing and no install dialog pops up. |
+| git | Optional | Everything works. `/never-say-it-twice-rp:status` shows "git: not available, git-based conditions stay active", and the session brief says it once per project. Rules that end when a branch is merged or a tag exists stay active, because that can't be checked. |
+
+The plugin also copes with these:
+- **`.claude/` can't be written:** the first write that fails tells you once ("never-say-it-twice can't write to .claude/ here, so nothing will be kept"), and status lists it as a problem.
+- **Internal errors:** a hook never breaks your session. It exits 0 and keeps only the error's type, never its message or your data, in the temp folder. The next session start tells you once: "never-say-it-twice hit N internal errors last session; run /never-say-it-twice-rp:status".
+- **Clearing the temp folder:** these once-only notices are tracked in the temp folder, so clearing it (a reboot, for example) can bring a notice back once.
+
 ## The problem
 
 Every Claude Code session starts from zero. You agree something in passing, explain why a habit exists, say "leave that page alone until the redesign is merged", and the next session knows none of it. Pasting every remark into `CLAUDE.md` doesn't fix it: one-day remarks become permanent orders, lines go stale when the code moves, and a rule sits in a file Claude never opens at the moment it matters.

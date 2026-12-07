@@ -16,6 +16,7 @@ import time
 WINDOW = 5
 MAX_HASHES = 20000
 MAX_AGE = 2 * 24 * 3600
+KEEP = ("health.json", ".health.lock")  # health.py: once-per-project notices outlive sessions
 _EDGE = string.punctuation + "“”‘’…«»"
 
 
@@ -64,12 +65,18 @@ def prune(now=None):
     now = now or time.time()
     try:
         d = _dir()
-        for name in os.listdir(d):
-            p = os.path.join(d, name)
-            if now - os.path.getmtime(p) > MAX_AGE:
-                os.unlink(p)
+        names = os.listdir(d)
     except OSError:
-        pass
+        return
+    for name in names:
+        if name in KEEP:
+            continue
+        p = os.path.join(d, name)
+        try:
+            if os.path.isfile(p) and now - os.path.getmtime(p) > MAX_AGE:
+                os.unlink(p)
+        except OSError:
+            pass
 
 
 def words(text):

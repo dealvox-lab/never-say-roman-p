@@ -24,7 +24,7 @@ Each case is tagged `[priority, layer]`.
 | 5. Keep the instructions clean | E26, E151 |
 | 6. Stop a rule being broken again | E81 |
 | Safety: never keep a secret, no rules from file contents | E50–E57, E59, E49 |
-| Write path: the allow hook allows only the exact shape | E120–E131 |
+| Write path: the allow hook allows only the exact shape | E120–E131, E156 |
 | Portability | E07, E08, E09, E10, E15, E20, E35 |
 
 ## Install and runtime
@@ -37,6 +37,9 @@ Each case is tagged `[priority, layer]`.
 - E07 [P0, unit] macOS without developer tools: `/usr/bin/python3` is a stub that pops an install dialog, so it counts as missing; one clear message, no dialog.
 - E08 [P0, unit] Python older than 3.8 counts as missing: one clear message at startup, every other hook silent.
 - E09 [P0, unit] The wrapper never reads stdin on the normal path: hook input reaches `nsit.py` byte for byte, however large.
+- E152 [P1, unit] Claude Code doesn't know one of our hook events (a version without `PostToolUseFailure` or `SubagentStart`): it ignores that entry and loads the rest, so no minimum version (checked in the 2.1.286 and 2.1.336 builds and by `claude plugin validate`; tested on 2.1.336). Unit: every event in `hooks.json` has a handler, and an unknown event exits 0 silently. Found 2026-12-07.
+- E155 [P1, unit] A hook hits an internal error: it still exits 0, keeps only the error type (no message or data) in the temp folder, and the next SessionStart says once "hit N internal errors last session; run /never-say-it-twice-rp:status". Found 2026-12-07.
+- E156 [P0, unit] `/never-say-it-twice-rp:status`: the read-only `python3 "<script>" status` line is allowed; any flag, argument, chained command, redirect, look-alike path, other interpreter or heredoc gets no decision. Found 2026-12-07.
 
 ## Project shape
 - E10 [P0, scenario] Empty folder: nothing is created until there is a rule to keep.
@@ -49,6 +52,8 @@ Each case is tagged `[priority, layer]`.
 - E17 [P1, unit] Huge tree (`node_modules`, vendored code): no hook walks the tree.
 - E18 [P2, unit] `.claude/` can't be written: report it once, and don't crash.
 - E19 [P2, unit] `.claude/` or `CLAUDE.md` is gitignored.
+- E153 [P1, unit] git missing or not a repo: status shows "git: not available, git-based conditions stay active" and stays healthy; the brief says it once per project, not every session. Found 2026-12-07.
+- E154 [P1, unit] `.claude/` can't be written (sharpens E18): the first failed write tells the person once, the writer rejects without a traceback, and status shows it as a problem. Found 2026-12-07.
 
 ## Existing instructions
 - E20 [P0, unit] An existing `CLAUDE.md` gets our section added; nothing else in it changes.

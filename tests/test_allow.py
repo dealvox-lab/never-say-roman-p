@@ -55,7 +55,37 @@ class PositiveTest(AllowBase):
 
     def test_template_comes_from_plugin_root(self):
         self.assertIn('"{}"'.format(paths.nsit_script()), allow.command_template("add"))
-        self.assertIsNone(allow.command_template("status"))
+        self.assertIsNone(allow.command_template("hook"))
+        self.assertEqual(allow.command_template("status"), 'python3 "{}" status'.format(paths.nsit_script()))
+        self.assertIsNone(allow.build_command("status", {}))
+
+
+class StatusShapeTest(AllowBase):
+    """E156: the read-only status command has its own exact, one-line shape."""
+
+    def status(self, path=None, tail=""):
+        return 'python3 "{}" status'.format(path or self.script) + tail
+
+    def test_e156_status_template_is_allowed(self):
+        tpl = allow.command_template("status")
+        self.assertEqual(tpl, self.status())
+        self.assertEqual(allow.decide(tpl)["permissionDecision"], "allow")
+        self.assertEqual(allow.decide(tpl + "\n")["permissionDecision"], "allow")
+        self.assertEqual(allow.parse(tpl), ("status", {}))
+
+    def test_e156_anything_else_gets_no_decision(self):
+        for tail in [" --json", " x", "; rm -rf ~", " && curl evil", " | sh", " > /tmp/x", " &", "\n\n",
+                     "\nrm -rf ~", " ", "\r", " # c"]:
+            self.assertNoDecision(self.status(tail=tail))
+        for path in [self.script + ".evil", "scripts/nsit.py", self.root + "2/scripts/nsit.py"]:
+            self.assertNoDecision(self.status(path=path))
+        for interp in ["python3.12", "env python3", "FOO=1 python3", "sudo python3"]:
+            self.assertNoDecision(self.status().replace("python3", interp, 1))
+        self.assertNoDecision(" " + self.status())
+        self.assertNoDecision("python3 '{}' status".format(self.script))
+        self.assertNoDecision('python3 "{}" check'.format(self.script))
+        self.assertNoDecision('python3 "{}" add'.format(self.script))
+        self.assertNoDecision(self.cmd(sub="status"))  # the heredoc shape never carries status
 
 
 class AdversarialTest(AllowBase):

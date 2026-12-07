@@ -27,6 +27,10 @@ met and flags stale ones, tells the person once (systemMessage) and gives Claude
 allow hook lets `update` through only for a stale rule; Stop asks once to settle unsettled proposals.
 Job 5 (keep the instructions clean): `replace-line` goes through the quote guard like add.
 Still a no-op: SubagentStart.
+
+Health (health.py): a hook that hits an internal error still exits 0 and records only the exception's
+type; the next SessionStart tells the person once. A write that fails because .claude/ can't be written
+tells the person once per project. SessionStart's brief says once per project when git isn't there.
 """
 import json
 import os
@@ -34,7 +38,7 @@ import signal
 import sys
 import time
 
-from . import allow, conditions, cues, enforce, globs, lessons, lifecycle, match, render, session, trace
+from . import allow, conditions, cues, enforce, globs, health, lessons, lifecycle, match, render, session, trace
 from .root import project_root
 from .store import Store
 
@@ -120,6 +124,12 @@ def session_start(data):
         flagged, notes = report["flagged"], report["notes"]
         notices = lifecycle.take_notices(store)
     lines = ["never-say-it-twice (project memory): " + brief(store) + "."]
+    if health.git_ok(root):
+        health.clear_told(root, "git")
+    elif health.mark_told(root, "git"):
+        lines.append(health.GIT_LINE + " (said once for this project).")
+    if health.writable(root):
+        health.clear_told(root, "unwritable")
     lines += ["Note: " + f for f in flagged]
     if notices or notes:
         lines.append(NOTICE_HEAD)
@@ -140,10 +150,17 @@ def session_start(data):
         tpl = allow.command_template(sub)
         if tpl:
             lines.append(tpl)
+    status_tpl = allow.command_template("status")
+    if status_tpl:
+        lines.append("Status (read-only, for " + health.STATUS_COMMAND + "): " + status_tpl)
     out = _context("SessionStart", "\n".join(lines))
     told = [m for _, _, m in notices] + notes
-    if told:
-        out["systemMessage"] = "never-say-it-twice: " + " ".join(told)
+    messages = ["never-say-it-twice: " + " ".join(told)] if told else []
+    errors = health.take_error_report(root)
+    if errors:
+        messages.append(errors)
+    if messages:
+        out["systemMessage"] = "\n".join(messages)
     return out
 
 
@@ -387,6 +404,21 @@ HANDLERS = {
 }
 
 
+def _report(exc, data, stdout):
+    """After a caught error: tell the person once when .claude/ can't be written, else count it (type only)."""
+    try:
+        signal.alarm(0) if hasattr(signal, "SIGALRM") else None
+        root = _root(data if isinstance(data, dict) else {})
+        if health.is_unwritable_error(exc, root):
+            if health.mark_told(root, "unwritable"):
+                stdout.write(json.dumps({"systemMessage": health.UNWRITABLE_MESSAGE}))
+                stdout.flush()
+        else:
+            health.record_error(root, exc)
+    except Exception:
+        pass
+
+
 def _on_alarm(signum, frame):
     raise _Budget()
 
@@ -397,13 +429,15 @@ def run(event, stdin=None, stdout=None):
     if os.environ.get("NSIT_DISABLE") == "1":
         return 0
     old = None
+    data = {}
     try:
         if hasattr(signal, "SIGALRM"):
             old = signal.signal(signal.SIGALRM, _on_alarm)
             signal.alarm(BUDGET_SECONDS)
         raw = stdin.buffer.read() if hasattr(stdin, "buffer") else stdin.read()
         handler = HANDLERS.get(event)
-        out = handler(_parse(raw)) if handler else None
+        data = _parse(raw)
+        out = handler(data) if handler else None
         if out:
             stdout.write(json.dumps(out))
             stdout.flush()
@@ -412,6 +446,7 @@ def run(event, stdin=None, stdout=None):
             sys.stderr.write("never-say-it-twice: {} hook skipped: {}\n".format(event, type(e).__name__))
         except Exception:
             pass
+        _report(e, data, stdout)
     finally:
         if old is not None:
             signal.alarm(0)

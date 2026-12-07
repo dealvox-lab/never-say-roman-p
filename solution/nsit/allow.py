@@ -15,6 +15,12 @@ writer, and no decision for anything else (so the normal permission flow applies
   with json.loads to an object, and there is no CR or NUL anywhere.
 - After the final EOF, at most one newline: nothing else runs.
 - The quoted delimiter 'EOF' makes $(...) and backticks in the body inert.
+
+One more shape, for the read-only status (the /never-say-it-twice-rp:status skill), with no stdin:
+
+    python3 "<plugin root>/scripts/nsit.py" status
+
+One line, the same path checks, no flags or arguments, at most one trailing newline.
 """
 import json
 import os
@@ -23,8 +29,10 @@ import re
 from . import paths
 
 ALLOWED_SUBCOMMANDS = ("add", "retire", "find", "replace-line", "lesson", "update")
+READ_ONLY_PLAIN = ("status",)
 
 _HEAD = re.compile(r"python3 \"([^\"\n]+)\" ([a-z][a-z-]*) <<'EOF'")
+_PLAIN = re.compile(r"python3 \"([^\"\n]+)\" ([a-z][a-z-]*)")
 _UNSAFE_IN_QUOTES = set('$`\\"')
 
 
@@ -35,7 +43,11 @@ def _quotable(path):
 def command_template(sub):
     """The exact command Claude is told to run; JSON goes where <JSON> stands."""
     script = paths.nsit_script()
-    if sub not in ALLOWED_SUBCOMMANDS or not _quotable(script):
+    if not _quotable(script):
+        return None
+    if sub in READ_ONLY_PLAIN:
+        return "python3 \"{}\" {}".format(script, sub)
+    if sub not in ALLOWED_SUBCOMMANDS:
         return None
     return "python3 \"{}\" {} <<'EOF'\n<JSON>\nEOF".format(script, sub)
 
@@ -43,7 +55,7 @@ def command_template(sub):
 def build_command(sub, obj):
     """A complete allowed command for obj (pretty-printed JSON)."""
     tpl = command_template(sub)
-    if tpl is None:
+    if tpl is None or sub not in ALLOWED_SUBCOMMANDS:
         return None
     return tpl.replace("<JSON>", json.dumps(obj, indent=2, ensure_ascii=False))
 
@@ -59,11 +71,22 @@ def decide(command):
     }
 
 
+def _own_script(path):
+    return (os.path.isabs(path) and _quotable(path)
+            and os.path.realpath(path) == os.path.realpath(paths.nsit_script()))
+
+
 def parse(command):
     """(subcommand, JSON object) for the exact shape, else None."""
     if not isinstance(command, str) or "\r" in command or "\x00" in command:
         return None
     text = command[:-1] if command.endswith("\n") else command
+    plain = _PLAIN.fullmatch(text)
+    if plain:
+        path, sub = plain.group(1), plain.group(2)
+        if sub in READ_ONLY_PLAIN and _own_script(path):
+            return sub, {}
+        return None
     lines = text.split("\n")
     if len(lines) < 3:
         return None
@@ -78,9 +101,7 @@ def parse(command):
     body = lines[1:-1]
     if any(line == "EOF" for line in body):
         return None
-    if not os.path.isabs(path) or not _quotable(path):
-        return None
-    if os.path.realpath(path) != os.path.realpath(paths.nsit_script()):
+    if not _own_script(path):
         return None
     try:
         obj = json.loads("\n".join(body))

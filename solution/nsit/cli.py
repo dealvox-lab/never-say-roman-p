@@ -15,7 +15,7 @@ import os
 import platform
 import sys
 
-from . import __version__, allow, clean, hooks, lessons, lifecycle, paths, render, rules
+from . import __version__, allow, clean, health, hooks, lessons, lifecycle, paths, render, rules
 from .root import project_root
 from .store import LockTimeout, Store
 
@@ -35,6 +35,12 @@ def status_info(cwd=None):
         reasons.append("the plugin path holds characters the writer command can't quote ($ ` \\ \")")
     root = project_root(cwd)
     info["project_root"] = root
+    info["git"] = "ok" if health.git_ok(root) else health.GIT_LINE.split(": ", 1)[1]
+    errors = health.error_summary(root)
+    if errors:
+        info["internal_errors"] = errors
+    if not health.writable(root):
+        reasons.append(health.UNWRITABLE_PROBLEM)
     store = Store(root)
     if not store.exists():
         info["store"] = "nothing kept yet"
@@ -57,7 +63,8 @@ def status_info(cwd=None):
             info["notes"] = ["{} project-wide rules are in .claude/rules/{} (over the CLAUDE.md cap); review the "
                              "least used".format(over, render.OVERFLOW_FILE)]
         if not os.access(store.dir, os.W_OK):
-            reasons.append("the store folder is not writable")
+            if health.UNWRITABLE_PROBLEM not in reasons:
+                reasons.append("the store folder is not writable")
         else:
             try:
                 with store.lock(timeout=1.0):
@@ -75,6 +82,9 @@ def print_status(info, out=sys.stdout):
     out.write("  project root: {}\n".format(info["project_root"]))
     out.write("  plugin root:  {}\n".format(info["plugin_root"]))
     out.write("  python:       {}\n".format(info["python"]))
+    out.write("  git:          {}\n".format(info.get("git", "ok")))
+    if info.get("internal_errors"):
+        out.write("  errors:       {}\n".format(info["internal_errors"]))
     out.write("  kill switch:  {}\n".format("on (NSIT_DISABLE=1): hooks do nothing" if info["disabled"] else "off"))
     if "rules" in info:
         parts = ", ".join("{} {}".format(n, s) for s, n in sorted(info["rules"].items())) or "no rules"
@@ -121,6 +131,17 @@ def run_writer(cmd):
         sys.stdout.write("rejected: expected one JSON object between the EOF markers\n")
         return 1
     root = project_root()
+    try:
+        return _run_writer(cmd, data, root)
+    except OSError as e:
+        if not health.is_unwritable_error(e, root):
+            raise
+        health.mark_told(root, "unwritable")
+        sys.stdout.write("rejected: " + health.UNWRITABLE_MESSAGE + " Tell the person.\n")
+        return 1
+
+
+def _run_writer(cmd, data, root):
     store = Store(root)
     if cmd == "find":
         ok, msg = rules.find(store, root, data)

@@ -38,6 +38,7 @@ Pick the first that exists:
 | `breaks.json` | Break counts: rule ids (`r-…` for kept rules, `h-…` for human-written lines) and numbers only, no text |
 | `render.json` | Hashes of what we last rendered, for the hand-edit check |
 | *(outside the project)* `$TMPDIR/nsit-<uid>/<session>.json` | Per-session state, mode 0600, pruned after two days. It holds: the cue time, the sweep flag, sha256 hashes of the person's prompts (5-word windows; no text), and once-per-session injection markers |
+| *(outside the project)* `$TMPDIR/nsit-<uid>/health.json` | Per project (keyed by a hash of the root): which once-only notices were given (`git`, `unwritable`) and internal error counts by exception type name. Never a message, input or path. Kept by prune; a cleared temp folder resets it |
 | `task-rules.md` | Task rules rendered for people to read. Claude Code doesn't load it on its own |
 
 Rendered from `rules.json`, with a stored hash of each render:
@@ -154,7 +155,7 @@ Values are **dropped, never masked**. A secret in the rule text or the enforce f
 | `check` | Dry run of conditions and anchors; writes nothing |
 | `render` | Rewrites our section and rule files (idempotent) |
 | `list` | Shows the rules |
-| `status` | What's kept and whether the plugin is healthy |
+| `status` | What's kept and whether the plugin is healthy: git availability, recent internal errors, and an unwritable `.claude/` as a problem. Run by the `/never-say-it-twice-rp:status` skill through the allow hook |
 | `hook <event>` | Hook entry point |
 
 ## Decided
@@ -187,6 +188,7 @@ EOF
   - No CR or NUL anywhere.
   - After the final `EOF`, at most one newline.
 - The quoted delimiter `'EOF'` makes `$(…)` and backticks in the body inert.
+- **Status shape (E156):** one more exact shape, read-only and with no stdin, for the status skill: `python3 "<plugin root>/scripts/nsit.py" status`. One line, the same path checks, no flags or arguments, at most one trailing newline. `status` with a heredoc gets no decision.
 
 ## Wrapper
 
@@ -201,6 +203,13 @@ Every hook runs as `sh "${CLAUDE_PLUGIN_ROOT}/hooks/run.sh" <Event>`. It's POSIX
 5. **Missing branch:** it reads stdin only to see whether this is a SessionStart with source `startup`. If so, it prints one `systemMessage` saying the plugin is inactive and how to fix it. Every other hook exits 0 silently.
 
 PreToolUse has a 5-second timeout, because a hang there blocks the session; the other hooks have 10 seconds.
+
+## Graceful failure (health.py)
+
+- **Claude Code version:** tested on 2.1.336. A Claude Code that doesn't know a hook event skips that entry and loads the rest ("unknown hook event; entry ignored", checked in the 2.1.286 and 2.1.336 builds and by `claude plugin validate`), so there is no minimum version. Without `PostToolUseFailure`, failure lessons aren't recorded (E152).
+- **No git, or not a repo:** status shows `git: not available, git-based conditions stay active`, and the SessionStart brief says it once per project (E153).
+- **`.claude/` can't be written:** the first failed write in a hook gives one `systemMessage` per project; the writer answers `rejected: …` without a traceback; status lists it as a problem (E154).
+- **Internal errors:** `hooks.run()` still exits 0, records only the exception's type in `health.json`, and the next SessionStart says once "never-say-it-twice hit N internal errors last session; run /never-say-it-twice-rp:status". `scripts/nsit.py` also exits 0 in hook mode when the package can't be imported (E155).
 
 ## Layout
 
