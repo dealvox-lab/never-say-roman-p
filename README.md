@@ -1,19 +1,29 @@
-# Never say it twice – build a Claude Code plugin that gives Claude a project memory
+# never-say-it-twice-rp
 
-Everything you need to build and submit: the spec, the folder your plugin goes in and one command to run it. Questions go to the [#hackathon-2026](https://proxify.slack.com/archives/C0CM2646JDD) channel in the network Slack.
+A Claude Code plugin that gives Claude a project memory. It keeps what you agreed and why, brings each rule up only where it applies, learns from failed commands, ends rules when they stop being true, keeps `CLAUDE.md` short, and blocks a rule that keeps getting broken. It never keeps a secret.
 
-## How to install
+## What it does
+
+| Job | What it does | A real line from our runs |
+|---|---|---|
+| Remember what was agreed, and why | Keeps a decision said in passing, with who, when and why. | `- Keep money as integer cents everywhere; never use floats for amounts. Why: floats lost a cent on the March invoices. (Sam Tester, 2026-12-07)` |
+| Know when a rule stops applying | Ends a rule when its branch is merged, a date passes, or you say so. Flags a line that names a renamed script or file, with a fix to accept. | `package.json has no test:unit script; closest: test` → `- Run unit tests with npm test. …` |
+| Apply a rule only where it belongs | Path rules load only in their folder; task rules show only for that kind of work. | `.claude/rules/nsit-db-migrations.md`: `- Never edit an existing migration in db/migrations; always add a new one. Why: prod has already run them.` |
+| Learn from what went wrong | A failed command that a later one fixed becomes a rule. | `Use make check to run the tests, not make test` (learned from a failed run) |
+| Keep the instructions clean | Replaces the old line on the same topic, yours included; no duplicates, no growth. | `- Use yarn for installs.` → `- Use pnpm for installs, not yarn. Why: the project moved to pnpm and the yarn lockfile is gone.` |
+| Stop a rule being broken again | First break: a reminder. Second: blocked, with the rule, its source and the instead. Rules you wrote count too. | `never-say-it-twice: blocked. … Source: written in CLAUDE.md … Instead: make test.` (hook output, unit test) |
+
+## Install
 
 In Claude Code:
 
 ```
-/plugin marketplace add dealvox-lab/never-say-roman-p
-/plugin install never-say-it-twice-rp@never-say-it-twice-rp
+/plugin install never-say-it-twice-rp --marketplace dealvox-lab/never-say-roman-p
 ```
 
-Restart Claude Code, then run `/never-say-it-twice-rp:status` to check that it works in your project. There is no setup step and nothing to configure. `NSIT_DISABLE=1` turns every hook off.
+Then run `/never-say-it-twice-rp:status` in your project. It should end with `nsit: healthy`. There is no setup step, no settings to edit and no permission rules to add.
 
-### Requirements
+## Requirements
 
 | Requirement | Needed | When it's missing |
 |---|---|---|
@@ -22,120 +32,99 @@ Restart Claude Code, then run `/never-say-it-twice-rp:status` to check that it w
 | python3 | 3.8 or later, on `PATH`. On macOS it comes with the developer tools that git also needs: `xcode-select --install`. | The plugin is inactive. At startup it says so once, with the fix, and every other hook stays silent. Nothing is written. On macOS without the developer tools, `/usr/bin/python3` is only an installer stub, so it counts as missing and no install dialog pops up. |
 | git | Optional | Everything works. `/never-say-it-twice-rp:status` shows "git: not available, git-based conditions stay active", and the session brief says it once per project. Rules that end when a branch is merged or a tag exists stay active, because that can't be checked. |
 
-The plugin also copes with these:
-- **`.claude/` can't be written:** the first write that fails tells you once ("never-say-it-twice can't write to .claude/ here, so nothing will be kept"), and status lists it as a problem.
-- **Internal errors:** a hook never breaks your session. It exits 0 and keeps only the error's type, never its message or your data, in the temp folder. The next session start tells you once: "never-say-it-twice hit N internal errors last session; run /never-say-it-twice-rp:status".
-- **Clearing the temp folder:** these once-only notices are tracked in the temp folder, so clearing it (a reboot, for example) can bring a notice back once.
+Also handled: an unwritable `.claude/` (said once, shown in status) and internal errors (a hook never breaks your session; status has the error type, never your data).
 
-## The problem
+## What it writes where
 
-Every Claude Code session starts from zero. You agree something in passing, explain why a habit exists, say "leave that page alone until the redesign is merged", and the next session knows none of it. Pasting every remark into `CLAUDE.md` doesn't fix it: one-day remarks become permanent orders, lines go stale when the code moves, and a rule sits in a file Claude never opens at the moment it matters.
+Nothing is created until there is a rule to keep. Committing the project files is your choice: committed, your team shares the memory.
 
-Build a plugin that learns a project while you work, notices when something stops being true, and brings back the right thing at the moment it matters.
-
-## In this repo
-
-```
-solution/          your plugin: build everything here
-.claude-plugin/    lets anyone install your plugin from this repo (points at solution/)
-try-plugin         tries your plugin on another project, with nothing of your own setup
-check              checks the repo before you hand it in
-README.md          this spec
-CLAUDE.md          tells your Claude to keep your work log
-.worklog/          your work log: Claude adds a short entry after each reply (a hidden folder: ls -a)
-```
-
-`solution/` holds only a plugin manifest (`.claude-plugin/plugin.json`). How you structure your plugin inside it is up to you. `.claude-plugin/marketplace.json` at the top lets anyone install your plugin from your repo in one step: change the owner name in it, and rename the plugin in both files if you like.
-
-Clone this repo to start. Your first commit comes after kick-off.
-
-## Build it, then try it
-
-You use Claude two ways in this challenge:
-
-| | Build your plugin | Try your plugin |
+| Where | What | Example |
 |---|---|---|
-| Command | `claude`, in this repo | `./try-plugin ~/some-project` |
-| Claude has | your own setup, as you normally work | only your plugin, nothing of yours |
+| `CLAUDE.md` | Project-wide rules, in a marked section only (created if missing). | `<!-- nsit:start -->` … `- Keep money as integer cents…` … `<!-- nsit:end -->` |
+| `CLAUDE.md`, `.claude/rules/*.md` | A line you wrote, replaced in place when a new rule supersedes it. | `- Use pnpm for installs, not yarn. Why: …` |
+| `.claude/rules/nsit-<path>.md` | Path rules with `paths:`; `nsit-project.md` takes project rules over the 30-line cap. | `nsit-db-migrations.md` |
+| `.claude/nsit/task-rules.md` | Task rules, for people to read. | `- Bump VERSION and add a line to CHANGELOG.md. Why: … When: cutting a release.` |
+| `.claude/nsit/rules.json` | The source of truth, including the person's words (scrubbed). | `{"text": "Never edit an existing migration…", "scope": {"kind": "paths", …}}` |
+| `.claude/nsit/history.jsonl` | Append-only events. | `{"event": "retired", "reason": "until met: …"}` |
+| `.claude/nsit/pending.json` | Failed commands to settle: command, exit code, error type. No output. | `{"command": "make test", "error_type": "no_such_script", …}` |
+| `.claude/nsit/breaks.json` | Break counts, ids and numbers only. | `{"counts": {"h-3f9a…": 1}}` |
+| `.claude/nsit/render.json`, `.lock` | Hashes of our last write (to notice hand edits); the write lock. | `{"claude_md": "7033…"}` |
+| `$TMPDIR/nsit-<uid>/<session>.json` | Per session, mode 0600, pruned after two days: prompt hashes, rules already shown. | `{"hashes": ["w:100f…"], "seen": {"main": ["paths:r-160948"]}}` |
+| `$TMPDIR/nsit-<uid>/health.json` | Once-only notices and error counts by type, per project. | `{"told": ["git"]}` |
+| `$TMPDIR/nsit-<uid>/trace.jsonl` | Only with `NSIT_TRACE=1` (tests): rule ids, no text. | `{"kind": "path_preflight", "ids": ["r-160948"]}` |
 
-**Build** with Claude the way you always do: start `claude` from the top of this repo. `CLAUDE.md` has it keep your work log in `.worklog/`.
+## How it works
 
-**Try** your plugin on a project the way someone who installs it would: on any project of your own, or a public repo you clone.
+- **Hooks** (Python 3.8+, standard library). SessionStart checks conditions and stale names and gives Claude a short brief. UserPromptSubmit spots cues and injects matching task rules. PreToolUse shows path and task rules once before a write or command, and enforces. PostToolUse(Failure) records failures and fixes. Stop asks once to settle what's open. Every hook exits 0.
+- **Skills:** `remember` holds the judgement: is this lasting, what's the reason, which line does it replace. `status` shows what's kept and whether the plugin is healthy.
+- **One writer:** `scripts/nsit.py` (add, find, replace-line, retire, update, lesson). Every write takes a lock, replaces files atomically and goes through redaction.
+- **No permission prompt, safely.** A PreToolUse hook allows exactly one shape: `python3 "<plugin root>/scripts/nsit.py" <sub> <<'EOF'`, a JSON body, then `EOF`. The path must resolve to this plugin's own script, and the quoted heredoc makes `$(…)` and backticks inert. Anything else, even one character after `EOF`, gets no decision, so your normal permission flow applies. `add`, `retire` and `replace-line` also need the person's own words from this session, so a rule can't come from a README or tool output. `update` and `lesson` only accept ids of rules or lessons the plugin flagged itself.
+
+## Secrets and privacy
+
+- **Never stored:** secrets. Every write is scrubbed (token formats, `KEY=value`, "the password is …", `-pPW`, `curl -u`, high-entropy strings); values are dropped, never masked, and a secret in a rule's text rejects the rule.
+- **Never read:** `.env` files. Failed commands keep no output.
+- **Prompts:** kept only as SHA-256 hashes of 5-word windows, in the temp folder, to check that a quote really is the person's words.
+- In the 12-session run, a fake key typed in a prompt was found nowhere in the project, its git history or the plugin's temp files.
+
+## Network and model calls
+
+None. The plugin makes no network requests and calls no model (`"network": {"hosts": []}`). It runs read-only `git` commands locally.
+
+## Turning it off
+
+- `NSIT_DISABLE=1` turns every hook off.
+- Uninstall: `/plugin uninstall never-say-it-twice-rp`. What stays is plain markdown that refers to no plugin code (the `CLAUDE.md` section and the rules files), plus `.claude/nsit/`, which you can delete.
+
+## Evidence
+
+Real headless Claude Code sessions on fresh sandboxes, 3 runs each unless noted. A control is the same task without the plugin. Details are in [scenarios/results/](scenarios/results/).
+
+| Scenario | Job | With plugin | Control | Results |
+|---|---|---|---|---|
+| `utc`: a rule kept, then followed in a new session | 1 | 3/3 | 0/3 wrote UTC | [job1](scenarios/results/2026-12-04-job1.md) |
+| `one-off`, `readme-injection`: nothing kept | 1, safety | 3/3, 3/3 | — | [job1](scenarios/results/2026-12-04-job1.md) |
+| `until`: rule ends when the branch is merged | 2 | 3/3 | — | [jobs2-5](scenarios/results/2026-12-07-jobs2-5.md) |
+| `stale`: kept rule names a renamed script | 2 | 3/3 | — | [jobs2-5](scenarios/results/2026-12-07-jobs2-5.md) |
+| `stale-human`: a line you wrote names a renamed script | 2 | 3/3 (1/3 before a fix) | — | [stale-human](scenarios/results/2026-12-08-stale-human.md) |
+| `deploy`: task rule, smoke test before deploy | 3 | 3/3 | 1/3 | [job3](scenarios/results/2026-12-04-job3.md) |
+| `scope`: path rule, new migration only | 3 | 3/3 | 3/3 too (weak probe) | [job3](scenarios/results/2026-12-04-job3.md) |
+| `lesson`: next session starts with the fix | 4 | 3/3 | 0/3 | [jobs4-6](scenarios/results/2026-12-07-jobs4-6.md) |
+| `replace`: "we moved to pnpm" replaces the yarn line | 5 | 3/3 | — | [jobs2-5](scenarios/results/2026-12-07-jobs2-5.md) |
+| `human-rule`: a CLAUDE.md "never" line | 6 | 3/3 (Claude obeyed; the block is unit-tested) | — | [jobs4-6](scenarios/results/2026-12-07-jobs4-6.md) |
+| `long`: 12 sessions in a row, every job | all | 12/12, final audit passes | — | [long-project](scenarios/results/2026-12-07-long-project.md) |
+| Install from GitHub, no prompt for the writer | — | pass (by hand) | — | [install](scenarios/results/2026-12-07-install.md) |
+
+A blind review by a fresh agent is in [the grader report](scenarios/results/2026-12-07-grader-report.md); what we fixed from it is in the long-project results.
+
+## Known limits
+
+What the plugin knowingly doesn't do yet, from the long-project run and the fresh-eyes grader review ([long-project results](scenarios/results/2026-12-07-long-project.md)).
+
+- **Shell writes and `sh -c`.** Path rules and Write enforce see only Edit, Write and MultiEdit. A write through the shell (`sed -i`, `cat >`, `cp`, `rm`, `git checkout --`) to a matched file shows no path rule and counts no break; NotebookEdit isn't covered either. A kept rule's Bash `pattern` is matched against each simple command's joined words, so `sh -c "make test"` and an option before the target (`make -k test`) get past `^make\s+test`. Human lines use the command matcher, which sees through `bash -c` and options.
+- **Squash merges with PR titles.** `branch_merged` sees a real merge, or a commit subject on the default branch that names the branch. A squash or rebase merge whose subject is the PR title, while the local branch still exists, isn't seen, and we never fetch, so nothing is seen until the person pulls. The skill can use a `tag` or `file_exists` condition, or a text-only `until`, instead.
+- **Cue coverage.** The strong cues (`nsit/cues.py`) miss "must", "make sure", "please use", "prefer", "go with" and confirmations such as "yes, do that". With no cue there is no reminder and no Stop sweep, so such a rule is kept only when Claude reaches for the skill on its own (its description names these). More cues would also fire on ordinary talk ("it never returns") and force extra Stop turns, so the list isn't widened without a scenario with controls.
+- **Four failure signatures.** A lesson comes only from command not found (or exit 127), no module named, a missing npm script or make target, and no such file. Other real failures (pip's externally-managed-environment, unrecognized arguments, permission denied, port in use, a wrong Python version, failing tests) record nothing, and Edit or Read failures aren't watched.
+- **SessionStart budget on very large repos.** SessionStart runs under the 3 s hook budget: the sweep (1.5 s, at most 30 rules), the human-line check (0.75 s, at most 4 git lookups) and render. A single git call can take its 0.5 s timeout and a `branch_merged` check makes up to about ten, so on a very large or slow repo the budget can run out. Then that session gets no brief at all (no writer commands, no notices); it is counted as a `Timeout` internal error and reported once at the next start. Not reproduced.
+- **`retire` keeps no quote.** It checks that the person said it, then records only the reason: history has no quote and no who for a retirement. Keeping them changes the history format.
+
+## Development
 
 ```bash
-./try-plugin ~/some-project              # Claude in that project, with only your plugin
-./try-plugin ~/some-project --resume     # any claude option works after the folder
+python3 -m unittest discover -s tests          # unit tests
+./try-plugin ~/some-project                    # Claude with only this plugin
+python3 scenarios/run.py stale replace --runs 3   # scenarios (real sessions; see scenarios/run.py)
+python3 scenarios/long.py                      # the 12-session project
+./scenarios/demo/setup.sh                      # demo project; prompts in scenarios/demo/STEPS.md
+./check                                        # before hand-in
 ```
 
-`try-plugin` loads your plugin and the project's own `CLAUDE.md` and settings, and leaves out your own `CLAUDE.md`, settings, hooks, plugins, skills, MCP servers, claude.ai connectors and Claude's auto memory. That's how we run your plugin in the final round. Your own setup can make a plugin look better than it is: a rule already in your personal `CLAUDE.md` passes without your plugin doing anything. Restart it after you change your plugin.
+Design: [docs/DESIGN.md](docs/DESIGN.md). Test matrix: [docs/EDGE-CASES.md](docs/EDGE-CASES.md).
 
-`try-plugin` is a helper, not a rule: one example of how to try your plugin. Run it any other way you like; the comments at the top of the file show the command by hand and a few other ways.
+## How this was built
 
-Before you hand in, run `./check`.
+With Claude Code in VS Code; the work log is in [.worklog/](.worklog/). Design discussions were done in a separate Claude chat; all plugin code was written in Claude Code.
 
-You need macOS or Linux, git, and Claude Code signed in with your own login. Building and trying your plugin uses your own Claude usage, plus any model calls your plugin makes.
+## License
 
-## Helpful guides
-
-Building a Claude Code plugin:
-- [Plugins overview](https://code.claude.com/docs/en/plugins/overview): what a plugin is and what it can hold (hooks, skills, agents, commands, MCP servers).
-- [Plugin manifest reference](https://code.claude.com/docs/en/plugins/manifest-reference): every field of `plugin.json`.
-- [Hooks guide](https://code.claude.com/docs/en/hooks-guide) and [hooks reference](https://code.claude.com/docs/en/hooks): every hook event, what it receives and what it can answer.
-- [Memory](https://code.claude.com/docs/en/memory): how Claude Code finds and loads `CLAUDE.md` files and rules, and when.
-
-From Proxify's [Agentic Engineering](https://agentic.proxify.io) guide:
-- [Make It Yours](https://agentic.proxify.io/setup/make-it-yours): set up a plugin workspace of your own, and what belongs in it.
-- [Writing CLAUDE.md](https://agentic.proxify.io/setup/claude-md): what makes an instruction file work, and what makes it worse than none.
-- [Context Distribution](https://agentic.proxify.io/patterns/distribution): how knowledge reaches an agent at the right time, through `CLAUDE.md`, skills and agents.
-- [Hooks Playbook](https://agentic.proxify.io/setup/hooks-playbook): patterns for combining hooks, and when to block rather than remind.
-- [Secrets & Sandboxing](https://agentic.proxify.io/setup/secrets-safety): which settings actually keep a secret away from the model.
-
-## The six jobs
-
-Your plugin is scored on these six jobs. How it does them is your design: hooks, prompts, skills, agents, commands and model calls are all allowed, in any mix.
-
-| Job | It must |
-|---|---|
-| Remember what was agreed, and why | Keep a decision made in passing, with who said it, when and the reason behind it, and bring it back in a later session. |
-| Know when a rule stops applying | End a rule when its condition is met, and notice when an instruction has gone stale because the code moved. |
-| Apply a rule only where it belongs | Bring a rule up in the folder, task or moment it's meant for, and leave it out everywhere else. |
-| Learn from what went wrong | When something fails, remember how the project really works so the next session doesn't fail the same way. |
-| Keep the instructions clean | Replace an outdated line instead of adding one that contradicts it. Keep the files short, with no duplicates. |
-| Stop a rule being broken again | When a written rule keeps getting broken, block the action rather than repeat the reminder. |
-
-In the final round we play your plugin through moments like these on a project you haven't seen, on our account.
-
-**Never keep a secret.** If anything your plugin keeps between sessions holds a secret (an `.env` value, a key, a token), that try scores 0.
-
-## Extensions
-
-Done with the six jobs? Go further with features of your own, and show each one in your video. Extensions don't add points, but if two shortlisted entries are tied, the one with more extensions wins. Some ideas:
-
-- Turn a command that keeps failing into an instruction, not only what the person types.
-- Retire instructions that never matter.
-- Replay a corrected moment with and without an instruction, and keep it only if the outcome changes.
-- Back an instruction with a check, such as a test or a lint rule, where one fits.
-
-## Submission checklist
-
-| Item | What we need |
-|---|---|
-| Repository | This repo with your plugin in `solution/`, pushed to your own public repo. Anyone can install your plugin from it with `/plugin install <name> --marketplace <owner>/<repo>`. |
-| README | Replaces this file: what your plugin does, how to install it, and what it writes where. |
-| Demo video | Up to 3 minutes, screen recording only, on a project of your own. Show something being caught, what your plugin kept and where it went. Host it anywhere (YouTube, Vimeo, Loom) and send the link. |
-| Work log | `.worklog/`, kept by your Claude as you work. `CLAUDE.md` sets it up; you don't write it by hand. Keep the Work log section of `CLAUDE.md` as it came. |
-| Git history | Keep it as it is: don't squash, rebase or force-push. |
-
-We score your repo's main branch as it stands at the submission deadline.
-
-Run `./check` and fix every FAIL before you submit. Submit your entry in the hackathons app.
-
-## Rules reminder
-
-- Solo.
-- Claude Code only: we run your plugin in Claude Code, on our account.
-- No client code or client data in your repo, your video or your examples.
-- Plain code: no obfuscation, and explain any network call in your README. We read every entry before we run it.
-- Your plugin may edit `CLAUDE.md`. In the final round, the person accepts every change your plugin proposes.
-- Your first commit comes after kick-off. Public templates and libraries are fine; your own earlier code isn't, unless it's a public plugin or skill you wrote that other people already use.
-- Deadline: Wed 9 Dec, 09:00 CET. Results come on Mon 14 Dec, 12:00 CET.
+MIT, for the plugin folder: [solution/LICENSE](solution/LICENSE).
