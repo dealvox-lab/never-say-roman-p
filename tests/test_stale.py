@@ -228,6 +228,36 @@ class UpdateTest(StaleTest.__base__):
         self.assertTrue(ok, msg)
         self.assertNotIn("why_inferred", self.rule(self.rid), "a new why given without the mark")
 
+    def test_e166_vanished_name_is_matched_whole(self):
+        lifecycle.sweep(self.store, self.root)
+        for text in ("Run `npm run test:unit` or so", "Run unit tests with npm run test:unit", "Use `test:unit`"):
+            ok, msg = lifecycle.update(self.store, self.root, {"id": self.rid, "text": text})
+            self.assertFalse(ok, text)
+            self.assertIn("still names `test:unit`", msg)
+        ok, msg = lifecycle.update(self.store, self.root, {"id": self.rid, "text": "Run unit tests (test:unit is gone) with npm test"})
+        self.assertTrue(ok, "a bare mention in prose is not a command or a backticked token: " + msg)
+
+    def test_e166_make_target_gone_and_tests_in_prose(self):
+        write(self.root, "Makefile", "test:\n\tpytest\ncheck:\n\tpytest\n")
+        ok, msg = rules.add(self.store, {"text": "Run unit tests with make test", "quote": "q", "who": "Dana"}, self.root)
+        rid = msg.split()[1]
+        write(self.root, "Makefile", "check:\n\tpytest\n")
+        lifecycle.sweep(self.store, self.root)
+        ok, msg = lifecycle.update(self.store, self.root, {"id": rid, "text": "Run unit tests with make check"})
+        self.assertTrue(ok, msg)
+        self.assertEqual(self.rule(rid)["text"], "Run unit tests with make check")
+        for text in ("Run `make test`", "Run make -s test"):
+            self.assertTrue(anchors.names({"kind": "make_target", "name": "test"}, text), text)
+        for text in ("Run unit tests with make check", "make testing", "the tests"):
+            self.assertFalse(anchors.names({"kind": "make_target", "name": "test"}, text), text)
+
+    def test_e166_paths_whole(self):
+        a = {"kind": "path", "name": "src/api/client.ts"}
+        self.assertTrue(anchors.names(a, "Never edit src/api/client.ts by hand"))
+        self.assertTrue(anchors.names(a, "Never edit `./src/api/client.ts`."))
+        self.assertFalse(anchors.names(a, "Never edit src/api/client.tsx by hand"))
+        self.assertFalse(anchors.names(a, "Never edit lib/src/api/client.ts"))
+
     def test_retire(self):
         lifecycle.sweep(self.store, self.root)
         ok, msg = lifecycle.update(self.store, self.root, {"id": self.rid, "retire": True})

@@ -293,7 +293,31 @@ def _appeared(a):
     return what + ", so the failure this lesson came from may be gone"
 
 
+def vanished(rule, root):
+    """Normal anchors that are gone now (an update's new text must not name them)."""
+    return [a for a in rule.get("anchors") or []
+            if isinstance(a, dict) and not a.get("failure") and isinstance(a.get("name"), str)
+            and exists(a, root) is False]
+
+
 def vanished_names(rule, root):
-    """Names of normal anchors that are gone now (an update's new text must not name them)."""
-    return [a["name"] for a in rule.get("anchors") or []
-            if isinstance(a, dict) and not a.get("failure") and exists(a, root) is False]
+    return [a["name"] for a in vanished(rule, root)]
+
+
+def names(anchor, text):
+    """Does text still name this anchor, as a whole command or token? Never a substring: with the target
+    `test` gone, "Run unit tests with make check" doesn't name it, "make test" and `test` do."""
+    kind, name = anchor.get("kind"), anchor.get("name")
+    text = text or ""
+    if not name:
+        return False
+    if any(span.strip() == name for span in _TICKS.findall(text)):
+        return True
+    if kind == "npm_script":
+        return any(n == name and (tool != "npm" or run or n in NPM_DIRECT) for tool, run, n in script_refs(text))
+    if kind == "make_target":
+        return name in make_refs(text)
+    if kind == "path":
+        old = name.rstrip("/")
+        return bool(re.search(r"(?<![\w./-])(\./)?" + re.escape(old) + r"(?=/|[^\w.-]|\.(?:\s|$)|$)", text))
+    return bool(re.search(r"(?<![\w./:-])" + re.escape(name) + r"(?![\w:-])", text))

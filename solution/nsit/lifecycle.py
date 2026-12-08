@@ -200,7 +200,7 @@ def update(store, root, data):
     text = rules._str(data.get("text")) or _proposal_text(rule) or ""
     if not text or "\n" in text or len(text) > rules.MAX_TEXT:
         return False, "rejected: give the new rule text (one short line), or \"retire\": true"
-    gone = [n for n in anchors.vanished_names(rule, root) if n in text]
+    gone = [a["name"] for a in anchors.vanished(rule, root) if anchors.names(a, text)]  # whole names only (E166)
     if gone:
         return False, "rejected: the new text still names `{}`, which no longer exists".format(gone[0])
     problem = redact.check_record({"text": text})
