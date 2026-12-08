@@ -149,6 +149,26 @@ class AdversarialTest(AllowBase):
         self.assertNoDecision(42)
 
 
+class ChainedTest(AllowBase):
+    """E170: our exact writer with anything else around it is spotted, so the hook can deny with guidance."""
+    def test_writer_with_something_else(self):
+        for cmd in [self.good + "\nmake test", self.good + "\n\nmake test\n", "cd /x && " + self.good,
+                    self.good.replace("<<'EOF'", "<<'EOF' && make test", 1), self.good + "\n#",
+                    "make test\n" + self.good]:
+            self.assertTrue(allow.chained(cmd), cmd)
+            self.assertIsNone(allow.decide(cmd))
+        status = allow.command_template("status")
+        for cmd in [status + " && make test", status + "\nmake test", "cd /x; " + status]:
+            self.assertTrue(allow.chained(cmd), cmd)
+
+    def test_alone_or_unrelated_is_not_chained(self):
+        for cmd in [self.good, self.good + "\n", allow.command_template("status"), "make test", "ls && make",
+                    "", None, self.good.replace(self.script, "/elsewhere/nsit.py") + "\nmake test",
+                    self.good.replace(" add ", " drop ") + "\nmake test",
+                    self.good.replace("\nEOF", "\nEOF2") + "\nmake test"]:
+            self.assertFalse(allow.chained(cmd), cmd)
+
+
 class RealRunTest(AllowBase):
     def test_e122_substitutions_in_the_body_are_inert(self):
         marker = os.path.join(self.tmp.name, "PWNED")

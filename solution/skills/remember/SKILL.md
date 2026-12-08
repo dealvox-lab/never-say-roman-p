@@ -5,7 +5,7 @@ description: Use when the person states a lasting rule or decision for this proj
 
 # Remember a rule or decision
 
-You keep this project's agreed rules with the never-say-it-twice writer. The exact writer commands were given at session start (search your context for `nsit.py add`). Run them exactly as shown, with one JSON object between the `EOF` lines. Never edit the plugin's section of CLAUDE.md, `.claude/rules/nsit-*.md` or `.claude/nsit/` by hand.
+You keep this project's agreed rules with the never-say-it-twice writer. The exact writer commands were given at session start (search your context for `nsit.py add`). Run them exactly as shown, with one JSON object between the `EOF` lines. Run it alone; don't chain other commands: one writer command per Bash call, nothing before it and nothing after the closing `EOF` (no `&& make test`, no second command on the next line). Run any other command in its own, separate Bash call. Never edit the plugin's section of CLAUDE.md, `.claude/rules/nsit-*.md` or `.claude/nsit/` by hand.
 
 ## 1. Is it lasting?
 

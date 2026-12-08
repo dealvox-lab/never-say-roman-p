@@ -36,7 +36,8 @@ STOP_HEAD = ("never-say-it-twice: before finishing, settle these failed commands
              "if a later command fixed it, store the lesson; if nothing fixed it, dismiss it.")
 STOP_TAIL = ("Resolve (text must name the failed command): {{\"action\": \"resolve\", \"id\": \"<id>\", "
              "\"text\": \"Use X, not Y\", \"instead\": \"X\"}}; optional \"why\" (default: Y fails with <error>) and "
-             "\"enforce\". Dismiss: {{\"action\": \"dismiss\", \"id\": \"<id>\"}}. Run exactly:\n{cmd}")
+             "\"enforce\". Dismiss: {{\"action\": \"dismiss\", \"id\": \"<id>\"}}. Run exactly. " + allow.RUN_ALONE
+             + "\n{cmd}")
 
 
 def _norm(command):

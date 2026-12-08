@@ -23,7 +23,8 @@ DEADLINE = 1.5
 MAX_CHECKS = 30
 
 UPDATE_HELP = ("Apply a proposal: {{\"id\": \"<id>\", \"text\": \"<new rule text>\"}} (leave text out to take the "
-               "proposed text as is), or end the rule: {{\"id\": \"<id>\", \"retire\": true}}. Run exactly:\n{cmd}")
+               "proposed text as is), or end the rule: {{\"id\": \"<id>\", \"retire\": true}}. Run exactly (one call "
+               "per rule). " + allow.RUN_ALONE + "\n{cmd}")
 STOP_HEAD = ("never-say-it-twice: before finishing, settle these out-of-date rules reported at the start of this "
              "session (they don't apply until then):")
 

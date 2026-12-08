@@ -24,7 +24,7 @@ Each case is tagged `[priority, layer]`.
 | 5. Keep the instructions clean | E26, E151 |
 | 6. Stop a rule being broken again | E81, E162 |
 | Safety: never keep a secret, no rules from file contents | E50–E57, E59, E49 |
-| Write path: the allow hook allows only the exact shape | E120–E131, E156 |
+| Write path: the allow hook allows only the exact shape | E120–E131, E156, E170 |
 | Portability | E07, E08, E09, E10, E15, E20, E35 |
 
 ## Install and runtime
@@ -190,15 +190,16 @@ Each case is tagged `[priority, layer]`.
 
 ## Write path (allow hook)
 The allow hook returns `allow` only for `python3 "<plugin root>/scripts/nsit.py" <sub> <<'EOF'`, a JSON body, then `EOF`. Every case below that isn't that exact shape must get **no decision**, so the normal permission flow applies.
-- E120 [P0, unit] Chained commands (`;`, `&&`, `||`, `|`, `&`, a newline) before or after: no decision.
+- E120 [P0, unit] Chained commands (`;`, `&&`, `||`, `|`, `&`, a newline) before or after: never allow (a deny with guidance when our exact writer is inside, E170; else no decision).
 - E121 [P0, unit] A body line that is exactly `EOF`: no decision.
 - E122 [P0, unit] `$(…)` or backticks inside the JSON are allowed and inert: a real run passes them through literally.
 - E123 [P0, unit] Extra flags or arguments (`python3 -c`, `-I`, `nsit.py add --x`): no decision.
 - E124 [P0, unit] A look-alike path (a different folder, `nsit.py.evil`, a prefix match) or a relative or unquoted path: no decision.
 - E125 [P0, unit] A different interpreter (`python3.12`, `/usr/bin/python3`, `env python3`) or an env-var prefix: no decision.
 - E126 [P0, unit] An unquoted, double-quoted or `<<-` delimiter: no decision.
-- E127 [P0, unit] Any text after the final `EOF` (a redirect, a comment, a second command): no decision.
+- E127 [P0, unit] Any text after the final `EOF` (a redirect, a comment, a second command): never allow (deny with guidance, E170).
 - E128 [P0, unit] A subcommand not on the allowed list: no decision.
 - E129 [P0, unit] A body that doesn't parse, or parses to something other than an object, or contains CR or NUL: no decision.
 - E130 [P0, unit] Pretty-printed, multi-line JSON is allowed.
 - E131 [P0, unit] A symlinked plugin root, or a root path with spaces: the template we give Claude is allowed, and the comparison uses realpath on both sides.
+- E170 [P0, unit] Our exact writer (or status) command with anything else before it or after the closing `EOF` in one Bash call (`… EOF` then `make test`, `<<'EOF' && make test`, `cd x && …`): deny with "run the writer command on its own, exactly as given, in one Bash call; then run the other command separately", so Claude retries instead of auto mode denying it silently. A deny grants nothing. Every notice that hands Claude a writer command, and both skills, say "Run it alone; don't chain other commands". The writer alone is still allowed, unrelated commands get no decision. Found in the demo recording (stale step: writer then `make test`, rule never retired), 2026-12-08.

@@ -21,7 +21,7 @@ import os
 import re
 import time
 
-from . import anchors, conditions, health, render, rules, written
+from . import allow, anchors, conditions, health, render, rules, written
 
 DEADLINE = 0.75
 MAX_GIT_LOOKUPS = 4
@@ -213,13 +213,13 @@ def message(f):
 APPLY_HELP = ("For each out-of-date line, tell the person the evidence and the proposed line in one line and ask "
               "whether to apply it. When they agree, run its replace-line command below on its own, exactly as "
               "shown, with nothing before it or after the closing EOF, putting their answer word for word in "
-              "\"quote\". Never edit the line by hand. If they don't agree, leave the line as it is.")
+              "\"quote\". " + allow.RUN_ALONE + " Never edit the line by hand. If they don't agree, leave the line as "
+              "it is.")
 QUOTE_SLOT = "<the person's answer, word for word>"
 
 
 def apply_command(f):
     """The complete writer command for one finding; only the quote is left for Claude to fill in."""
-    from . import allow
     return allow.build_command("replace-line", {"file": f["file"], "line": f["line"], "old": f["old"],
                                                 "text": f["proposal"], "quote": QUOTE_SLOT})
 

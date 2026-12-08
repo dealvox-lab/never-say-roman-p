@@ -167,14 +167,14 @@ def session_start(data):
                 lines.append(cmd)
     lines.append("When the person states or confirms a lasting rule or decision for this project, or says to "
                  "forget one, use the remember skill. Writer commands (run exactly as shown, one JSON object "
-                 "between the EOF lines):")
+                 "between the EOF lines). " + allow.RUN_ALONE)
     for sub in ("add", "retire", "find", "replace-line"):
         tpl = allow.command_template(sub)
         if tpl:
             lines.append(tpl)
     status_tpl = allow.command_template("status")
     if status_tpl:
-        lines.append("Status (read-only, for " + health.STATUS_COMMAND + "): " + status_tpl)
+        lines.append("Status (read-only, for " + health.STATUS_COMMAND + "). " + allow.RUN_ALONE + " " + status_tpl)
     out = _context("SessionStart", "\n".join(lines))
     told = [m for _, _, m in notices] + notes + [stale_lines.message(f) for f in stale_lines_found]
     messages = ["never-say-it-twice: " + " ".join(told)] if told else []
@@ -372,6 +372,10 @@ def pre_tool_use(data):
     if parsed is None:
         if not isinstance(command, str):
             return None
+        if allow.chained(command):
+            trace.log(data, _root(data), "PreToolUse", "chained_denied", [])
+            return {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
+                                           "permissionDecisionReason": allow.CHAINED_DENIED}}
         return enforce.check(data, _root(data), "Bash", tool_input, lambda: task_preflight(data, command))
     sub, body = parsed
     out = {"hookEventName": "PreToolUse"}

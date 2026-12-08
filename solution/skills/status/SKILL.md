@@ -5,7 +5,7 @@ description: Show whether never-say-it-twice is working in this project and what
 
 # never-say-it-twice status
 
-1. Find the status command in your context: the never-say-it-twice session-start note has a line starting `Status (read-only, ...)` with a command ending in `nsit.py" status`. Run it exactly as shown, with the Bash tool, and nothing added (no flags, pipes or redirects). It is read-only and needs no permission prompt.
+1. Find the status command in your context: the never-say-it-twice session-start note has a line starting `Status (read-only, ...)` with a command ending in `nsit.py" status`. Run it exactly as shown, with the Bash tool, and nothing added (no flags, pipes or redirects). Run it alone; don't chain other commands. It is read-only and needs no permission prompt.
 2. Show the person its output as it is, in a code block.
 3. Then add one line: "healthy", or what each `problem:` line means for them and what fixes it. Exit code 1 only means problems are listed; it is not a crash.
    - `.claude/ is not writable here`: nothing will be kept until the folder can be written.

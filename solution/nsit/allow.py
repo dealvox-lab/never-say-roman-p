@@ -21,6 +21,11 @@ One more shape, for the read-only status (the /never-say-it-twice-rp:status skil
     python3 "<plugin root>/scripts/nsit.py" status
 
 One line, the same path checks, no flags or arguments, at most one trailing newline.
+
+chained() spots our exact writer or status command with something else before it or after the closing
+EOF (`... EOF` then `make test`, `<<'EOF' && make test`, `cd x && python3 ...`). The hook denies that
+with CHAINED_DENIED, so Claude reruns the writer alone instead of the call dying in a permission check.
+A deny grants nothing, so a false positive costs one retry.
 """
 import json
 import os
@@ -33,6 +38,10 @@ READ_ONLY_PLAIN = ("status",)
 
 _HEAD = re.compile(r"python3 \"([^\"\n]+)\" ([a-z][a-z-]*) <<'EOF'")
 _PLAIN = re.compile(r"python3 \"([^\"\n]+)\" ([a-z][a-z-]*)")
+_FIND = re.compile(r"python3 \"([^\"\n]+)\" ([a-z][a-z-]*)")
+RUN_ALONE = "Run it alone; don't chain other commands."
+CHAINED_DENIED = ("never-say-it-twice: run the writer command on its own, exactly as given, in one Bash call; "
+                  "then run the other command separately.")
 _UNSAFE_IN_QUOTES = set('$`\\"')
 
 
@@ -110,3 +119,32 @@ def parse(command):
     if not isinstance(obj, dict):
         return None
     return sub, obj
+
+
+def chained(command):
+    """True when command holds our exact writer (or status) command plus anything else around it."""
+    if not isinstance(command, str) or parse(command) is not None:
+        return False
+    for m in _FIND.finditer(command):
+        if not _own_script(m.group(1)):
+            continue
+        start = m.start()
+        head_end = command.find("\n", start)
+        head = command[start:] if head_end < 0 else command[start:head_end]
+        heredoc = " <<'EOF'"
+        at = head.find(heredoc, m.end() - start)
+        if at == m.end() - start:  # writer: the body runs to the first line that is exactly EOF
+            if head_end < 0:
+                continue
+            lines = command[head_end + 1:].split("\n")
+            if "EOF" not in lines:
+                continue
+            n = lines.index("EOF")
+            exact = "\n".join([head[:at + len(heredoc)]] + lines[:n + 1])
+            rest = head[at + len(heredoc):] + "\n".join(lines[n + 1:])
+        else:  # status: the command alone on its line
+            exact = command[start:m.end()]
+            rest = head[m.end() - start:] + ("" if head_end < 0 else command[head_end:])
+        if parse(exact) is not None and (command[:start].strip() or rest.strip()):
+            return True
+    return False

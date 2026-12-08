@@ -117,6 +117,40 @@ class SessionStartTest(HookBase):
         self.assertIn("kept: 1 project-wide", ctx)
 
 
+class ChainedWriterTest(HookBase):
+    """E170: writer and another command in one Bash call: deny with what to do instead."""
+    def decision(self, command):
+        out = self.pre(command)
+        return out["hookSpecificOutput"] if out else None
+
+    def test_chained_writer_is_denied_with_guidance(self):
+        self.hook("UserPromptSubmit", {"prompt": UTC_PROMPT})
+        cmd = writer_command("add", {"text": "Keep all dates in UTC", "quote": "Let's keep all dates in UTC"})
+        for chained in [cmd + "\nmake test", cmd.replace("<<'EOF'", "<<'EOF' && make test", 1)]:
+            d = self.decision(chained)
+            self.assertEqual(d["permissionDecision"], "deny", chained)
+            self.assertIn("run the writer command on its own, exactly as given, in one Bash call; then run the "
+                          "other command separately", d["permissionDecisionReason"])
+        self.assertEqual(self.decision(cmd)["permissionDecision"], "allow")
+        self.assertEqual(self.decision(writer_command("find", {"query": "UTC"}))["permissionDecision"], "allow")
+
+    def test_unrelated_commands_get_no_decision(self):
+        for cmd in ["make test", "ls && make test", "cat <<'EOF'\n{}\nEOF\nmake test"]:
+            self.assertIsNone(self.decision(cmd), cmd)
+
+    def test_notices_say_run_it_alone(self):
+        ctx = self.hook("SessionStart", {"session_id": "s9", "source": "startup"})
+        ctx = ctx["hookSpecificOutput"]["additionalContext"]
+        self.assertEqual(ctx.count("Run it alone; don't chain other commands"), 2)
+        sys.path.insert(0, SOLUTION)
+        from nsit import lessons, lifecycle, stale_lines
+        for text in (lifecycle.UPDATE_HELP, lessons.STOP_TAIL, stale_lines.APPLY_HELP):
+            self.assertIn("Run it alone; don't chain other commands", text)
+        for skill in ("remember", "status"):
+            with open(os.path.join(SOLUTION, "skills", skill, "SKILL.md")) as f:
+                self.assertIn("Run it alone; don't chain other commands", f.read())
+
+
 class OwnNameTest(HookBase):
     """E168: our own command or name is not a cue, so no reminder and no Stop sweep."""
     def test_own_name_is_no_cue(self):

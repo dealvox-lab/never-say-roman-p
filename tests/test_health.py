@@ -173,7 +173,7 @@ class StatusCommandTest(HealthBase):
     def test_e156_brief_gives_the_status_command(self):
         ctx = self.context(self.start("s1"))
         line = 'python3 "{}" status'.format(os.path.join(os.path.realpath(SOLUTION), "scripts", "nsit.py"))
-        self.assertIn("Status (read-only, for /never-say-it-twice-rp:status): " + line, ctx)
+        self.assertIn("Status (read-only, for /never-say-it-twice-rp:status). Run it alone; don't chain other commands. " + line, ctx)
         out = self.pre(line)
         self.assertEqual(out["hookSpecificOutput"]["permissionDecision"], "allow")
 
