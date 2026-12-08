@@ -81,6 +81,30 @@ class ParseTest(Base):
         self.assertTrue(render.line_for(r).endswith(" Until: the redesign branch is merged."))
 
 
+class TextOnlyTest(Base):
+    """E164: an end code can't check is kept as text, rendered, never retired by code, listed at SessionStart."""
+    def test_parse(self):
+        self.assertEqual(conditions.parse_until({"text": "PR 42 lands."}), ({"text": "PR 42 lands"}, None))
+        for raw in ({"text": ""}, {"text": "a\nb"}, {"text": "x" * 201}, {"text": 5}):
+            self.assertIsNotNone(conditions.parse_until(raw)[1], raw)
+
+    def test_rendered_kept_active_and_enforced(self):
+        r = self.add({"text": "PR 42 lands"}, enforce={"tool": "Write", "glob": "src/checkout/**",
+                                                       "example": "src/checkout/cart.py", "instead": "wait"})
+        from nsit import lifecycle, render
+        self.assertTrue(render.line_for(r).endswith(" Until: PR 42 lands."), render.line_for(r))
+        self.assertIsNone(conditions.until_met(r, self.root))
+        self.assertTrue(conditions.applies(r, self.root))
+        self.assertEqual(lifecycle.sweep(self.store, self.root)["retired"], [])
+        self.assertEqual(self.rule(r["id"])["status"], "active")
+
+    def test_retired_when_the_person_says_so(self):
+        r = self.add({"text": "PR 42 lands"})
+        ok, msg = rules.retire(self.store, {"id": r["id"], "reason": "PR 42 landed", "quote": "PR 42 landed today"})
+        self.assertTrue(ok, msg)
+        self.assertEqual(self.rule(r["id"])["status"], "retired")
+
+
 class DateFileTest(Base):
     def test_e60_date(self):
         r = {"until": {"date": time.strftime("%Y-%m-%d")}}

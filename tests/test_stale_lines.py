@@ -1,4 +1,5 @@
-"""Job 2 for human-written lines: E159 (script or target renamed), E160's unit half, E161 (paths, silence)."""
+"""Job 2 for human-written lines: E159 (script or target renamed), E160's unit half, E161 (paths, silence);
+and E164's SessionStart listing of text-only until."""
 import json
 import os
 import unittest
@@ -116,6 +117,19 @@ class CheckTest(Base):
 class HookTest(HookBase):
     def start(self, sid="s1"):
         return self.hook("SessionStart", {"session_id": sid, "source": "startup"})
+
+    def test_e164_text_until_is_listed_in_every_brief(self):
+        store = Store(self.cwd)
+        ok, msg = rules.add(store, {"text": "Leave src/checkout/ alone", "quote": "q", "who": "Dana",
+                                    "until": {"text": "PR 42 lands"}}, self.cwd)
+        self.assertTrue(ok, msg)
+        rid = msg.split()[1]
+        for sid in ("s1", "s2"):
+            ctx = self.start(sid)["hookSpecificOutput"]["additionalContext"]
+            self.assertIn("only the person can confirm", ctx)
+            self.assertIn("- {}: \"Leave src/checkout/ alone\" Until: PR 42 lands.".format(rid), ctx)
+        rules.retire(store, {"id": rid, "quote": "PR 42 landed"})
+        self.assertNotIn("only the person can confirm", self.start("s3")["hookSpecificOutput"]["additionalContext"])
 
     def test_e159_session_start_reports_once_per_line(self):
         write(self.cwd, "CLAUDE.md", MD)

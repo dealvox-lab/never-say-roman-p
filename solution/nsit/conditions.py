@@ -10,6 +10,9 @@ A rule's `until` holds one condition plus `text`, the person's wording for the r
     {"script": "test:e2e"}                  package.json has the script
     {"make_target": "deploy"}               the Makefile has the target
 
+    {"text": "PR 42 lands"}                 text only: code can't check it, so it is never retired
+                                            automatically; SessionStart lists it so Claude can ask
+
 until_met(rule, root) is True when met, False when not, None when it can't be checked (no git, a
 shallow clone that can't prove it, a timeout). Only True retires a rule: anything else keeps it active.
 
@@ -254,6 +257,14 @@ def parse_until(raw, root=None):
     if unknown:
         return None, "until has unknown keys ({}); use one of: {}".format(", ".join(sorted(unknown)), ", ".join(KEYS))
     keys = [k for k in KEYS if k in raw]
+    if not keys:  # a condition code can't check ("until PR 42 lands"): kept as text, never retired by code
+        text = raw.get("text").strip().rstrip(".") if isinstance(raw.get("text"), str) else ""
+        if not text:
+            return None, "until needs one condition ({}) or, when code can't check it, just text".format(
+                ", ".join(KEYS))
+        if "\n" in text or len(text) > 200:
+            return None, "until.text must be one short line"
+        return {"text": text}, None
     if len(keys) != 1:
         return None, "until needs exactly one condition, one of: " + ", ".join(KEYS)
     key = keys[0]
@@ -290,11 +301,18 @@ def parse_until(raw, root=None):
     return until, None
 
 
+def text_only(cond):
+    """An until that code can't check: only the person's words, such as "PR 42 lands"."""
+    return isinstance(cond, dict) and not any(k in cond for k in KEYS) and bool(cond.get("text"))
+
+
 def until_met(rule, root):
     """True, False, or None (can't be checked: the rule stays active)."""
     cond = rule.get("until") if isinstance(rule, dict) else None
     if not isinstance(cond, dict):
         return False
+    if text_only(cond):
+        return None  # only the person can say it's met; they retire it
     try:
         if isinstance(cond.get("date"), str):
             return today() >= cond["date"][:10]

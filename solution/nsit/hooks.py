@@ -147,6 +147,12 @@ def session_start(data):
             state = session.load(sid)
             state["stale_reported"] = sorted(set(state.get("stale_reported") or []) | set(stale_ids))
             session.save(sid, state)
+    open_until = _text_until(store)
+    if open_until:
+        lines.append("Rules that end on a condition only the person can confirm (the plugin can't check it). When the "
+                     "work suggests one may be met, ask the person in one line; if they say it is, end the rule with "
+                     "retire, quoting their answer:")
+        lines += ["- {}: \"{}\" Until: {}.".format(r["id"], r.get("text", ""), r["until"]["text"]) for r in open_until]
     if stale_lines_found:
         lines.append("never-say-it-twice checked the lines people wrote in the instruction files against the project:")
         lines += ["- " + stale_lines.message(f) for f in stale_lines_found]
@@ -170,6 +176,17 @@ def session_start(data):
     if messages:
         out["systemMessage"] = "\n".join(messages)
     return out
+
+
+MAX_OPEN_UNTIL = 10
+
+
+def _text_until(store):
+    """Active rules whose until is text only, listed in the brief so Claude can ask whether it is met."""
+    if not store.exists():
+        return []
+    return [r for r in store.read().get("rules", []) if isinstance(r, dict) and r.get("status") == "active"
+            and r.get("id") and conditions.text_only(r.get("until"))][:MAX_OPEN_UNTIL]
 
 
 def user_prompt_submit(data):

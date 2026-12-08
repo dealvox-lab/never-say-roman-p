@@ -18,7 +18,7 @@ Each case is tagged `[priority, layer]`.
 | Job | P0 cases |
 |---|---|
 | 1. Remember what was agreed, and why | E40, E163 |
-| 2. Know when a rule stops applying | E60 (condition met), E65 (code moved), E149, E150, E159, E160 |
+| 2. Know when a rule stops applying | E60 (condition met), E65 (code moved), E149, E150, E159, E160, E164 |
 | 3. Apply a rule only where it belongs | E70 |
 | 4. Learn from what went wrong | E92 |
 | 5. Keep the instructions clean | E26, E151 |
@@ -108,6 +108,7 @@ Each case is tagged `[priority, layer]`.
 - E62 [P1, unit] The branch is squash-merged: a commit subject on the default branch names it.
 - E63 [P2, unit] The branch is deleted after merging.
 - E64 [P1, unit] A condition can't be checked: the rule stays active.
+- E164 [P0, unit] An end code can't check ("until PR 42 lands") is kept as text only: rendered `Until: PR 42 lands.`, still applied and enforced, never retired by the sweep, listed in each SessionStart brief so Claude can ask, and retired when the person says so. Found by the fresh-eyes grader review, 2026-12-07.
 - E65 [P0, unit] An anchored file is renamed: the rule is flagged stale, with the closest match.
 - E66 [P1, unit] An anchored file is deleted.
 - E67 [P2, unit] A `package.json` script or Makefile target is removed.

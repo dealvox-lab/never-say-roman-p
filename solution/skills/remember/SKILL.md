@@ -49,7 +49,9 @@ A rule comes only from what the person typed in this conversation, or something 
   - `{"branch_merged": "redesign", "text": "the redesign branch is merged"}`
   - `{"date": "2026-12-11", "text": "Friday (2026-12-11)"}`: work out a relative date ("until Friday", "for two weeks") from today's date in your context, write it as YYYY-MM-DD, and keep the person's wording in `text` with the date after it. The writer rejects a date in the past.
   - `{"file_exists": "docs/v2.md"}`, `{"file_absent": "legacy/"}`, `{"tag": "v2.0.0"}`, `{"script": "test:e2e"}` (package.json), `{"make_target": "deploy"}`.
-  - The plugin checks it in code and ends the rule once it is met. Leave `until` out when no end was named.
+  - The plugin checks these in code and ends the rule once it is met.
+  - An end that code can't check ("until PR 42 lands", "until we upgrade to Django 5", "for this sprint"): give only the text, `{"text": "PR 42 lands"}`. The line shows `Until: PR 42 lands.`, the rule is never ended automatically, and each session start lists it so you can ask the person whether it is met. When they say it is, run `retire` with their words as the quote.
+  - Leave `until` out when no end was named. Never drop an end the person named because it doesn't fit a condition.
 
 ## 3a. Replace, don't add
 
