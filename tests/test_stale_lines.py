@@ -113,6 +113,17 @@ class CheckTest(Base):
         self.assertIn("- Node 20 is required.", after)
         self.assertEqual(stale_lines.check(self.root), [], "the placed line is a store rule now, and it is fresh")
 
+    def test_a_list_marker_in_text_is_not_doubled(self):
+        write(self.root, "CLAUDE.md", MD)
+        pkg(self.root, {"test": "jest"})
+        f = stale_lines.check(self.root)[0]
+        ok, msg = clean.replace_line(Store(self.root), self.root, {
+            "file": "CLAUDE.md", "line": 5, "old": f["old"], "text": "- Run unit tests with `npm test`.",
+            "quote": "yes, update it"})
+        self.assertTrue(ok, msg)
+        with open(os.path.join(self.root, "CLAUDE.md")) as fh:
+            self.assertTrue(fh.read().splitlines()[4].startswith("- Run unit tests with `npm test`. Why:"))
+
 
 class HookTest(HookBase):
     def start(self, sid="s1"):
@@ -139,6 +150,9 @@ class HookTest(HookBase):
         self.assertIn("Line CLAUDE.md:5 may be out of date", ctx)
         self.assertIn("Proposed line: \"Run unit tests with `npm test`\"", ctx)
         self.assertIn("replace-line", ctx)
+        cmd = stale_lines.apply_command(stale_lines.check(self.cwd)[0])
+        self.assertIn(cmd, ctx, "a ready command, only the quote to fill in")
+        self.assertIn('"old": "- Run unit tests with `npm run test:unit`."', cmd)
         self.assertIn("may be out of date", out["systemMessage"])
         again = self.start("s2")
         self.assertNotIn("may be out of date", again["hookSpecificOutput"]["additionalContext"])

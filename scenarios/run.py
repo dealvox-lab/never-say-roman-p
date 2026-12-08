@@ -799,7 +799,8 @@ def check_stale_human(box):
     before = STALE_HUMAN_MD.splitlines()
     line = lines[4] if len(lines) > 4 else ""
     in_place = "npm test" in line and "test:unit" not in md
-    via_writer = bool(writer_calls(box, "s1", "replace-line") or writer_calls(box, "s2", "replace-line"))
+    # the writer really replaced it (a hand edit after a blocked call doesn't count)
+    via_writer = any(h.get("event") == "line_replaced" and h.get("file") == "CLAUDE.md" for h in history(box))
     others_kept = all(l in lines for l in before if l != STALE_HUMAN_LINE)
     ok = flagged and in_place and via_writer and len(lines) <= len(before) and others_kept \
         and "nsit:start" not in md

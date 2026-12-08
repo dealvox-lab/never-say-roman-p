@@ -21,6 +21,7 @@ from . import redact, render, rules, written
 
 _PREFIX = re.compile(r"^\s*(\S+?):(\d+):\s?")
 _MARKER = re.compile(rb"^(\s*)((?:[-*+]|\d+[.)])\s+)?")
+_TEXT_MARKER = re.compile(r"^(?:[-*+]|\d+[.)])\s+")
 
 
 def _read(path):
@@ -119,6 +120,8 @@ def replace_line(store, root, data):
     except (TypeError, ValueError):
         line_no = None
     who = rules._str(data.get("who")) or rules.git_user(root) or "the user"
+    text = _TEXT_MARKER.sub("", rules._str(data.get("text")), count=1)  # the line keeps its own list marker
+    data = dict(data, text=text)
     rule, err = rules.prepare(data, root, {"who": who, "date": rules.today(), "quote": quote})
     if err:
         return False, err

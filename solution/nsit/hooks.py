@@ -155,8 +155,12 @@ def session_start(data):
         lines += ["- {}: \"{}\" Until: {}.".format(r["id"], r.get("text", ""), r["until"]["text"]) for r in open_until]
     if stale_lines_found:
         lines.append("never-say-it-twice checked the lines people wrote in the instruction files against the project:")
-        lines += ["- " + stale_lines.message(f) for f in stale_lines_found]
         lines.append(stale_lines.APPLY_HELP)
+        for f in stale_lines_found:
+            lines.append("- " + stale_lines.message(f))
+            cmd = stale_lines.apply_command(f)
+            if cmd:
+                lines.append(cmd)
     lines.append("When the person states or confirms a lasting rule or decision for this project, or says to "
                  "forget one, use the remember skill. Writer commands (run exactly as shown, one JSON object "
                  "between the EOF lines):")
