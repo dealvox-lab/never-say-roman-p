@@ -2,6 +2,8 @@
 
 A Claude Code plugin that gives Claude a project memory. It keeps what you agreed and why, brings each rule up only where it applies, learns from failed commands, ends rules when they stop being true, keeps `CLAUDE.md` short, and blocks a rule that keeps getting broken. It never keeps a secret.
 
+**Demo video:**  https://youtu.be/6Gea-ZhBSKU
+
 ## What it does
 
 | Job | What it does | A real line from our runs |
