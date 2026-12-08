@@ -221,17 +221,29 @@ def slug_for(paths):
     return s or "root"
 
 
-def path_rules_file(paths, rules):
+def path_rules_file(paths, rules, legacy=False):
     lines = ["---", "paths:"] + ["  - " + globs.render(p) for p in paths] + ["---"]
     lines += ["# Agreed rules for {} (kept by never-say-it-twice)".format(", ".join(paths)), ""]
-    lines += [line_for(r) for r in rules]
+    lines += [line_for(r, legacy=legacy) for r in rules]
     return "\n".join(lines) + "\n"
 
 
-def overflow_file(rules):
-    lines = ["# Agreed rules (kept by never-say-it-twice)", "",
-             "Project-wide rules that didn't fit in CLAUDE.md. They apply everywhere, like the ones there.", ""]
-    return "\n".join(lines + [line_for(r) for r in rules]) + "\n"
+OVERFLOW_HEADING = "# " + HEADING[3:]  # the same words as the CLAUDE.md section, as the file's title
+OLD_OVERFLOW_HEADINGS = ("# Agreed rules (kept by never-say-it-twice)",)
+OVERFLOW_NOTE = "Project-wide rules that didn't fit in CLAUDE.md. They apply everywhere, like the ones there."
+
+
+def overflow_file(rules, heading=OVERFLOW_HEADING, legacy=False):
+    lines = [heading, "", OVERFLOW_NOTE, ""]
+    return "\n".join(lines + [line_for(r, legacy=legacy) for r in rules]) + "\n"
+
+
+def _legacy_files(name, paths, rules):
+    """What we wrote for this file before 2026-12-08 (old heading, old source wording), to recognise it as ours."""
+    if name == OVERFLOW_FILE:
+        return [overflow_file(rules, h, legacy) for h in OLD_OVERFLOW_HEADINGS + (OVERFLOW_HEADING,)
+                for legacy in (True, False)]
+    return [path_rules_file(list(paths), rules, legacy=True)] if paths else []
 
 
 def _render_path_rules(root, rules, state, report, overflow=()):
@@ -240,8 +252,10 @@ def _render_path_rules(root, rules, state, report, overflow=()):
     for r in rules:
         groups.setdefault(tuple(r["scope"]["paths"]), []).append(r)
     wanted, used = {}, {OVERFLOW_FILE}
+    legacy = {}
     if overflow:
         wanted[OVERFLOW_FILE] = overflow_file(overflow)
+        legacy[OVERFLOW_FILE] = _legacy_files(OVERFLOW_FILE, None, overflow)
     for paths in sorted(groups):
         slug = slug_for(list(paths))
         name, n = "nsit-{}.md".format(slug), 2
@@ -249,6 +263,7 @@ def _render_path_rules(root, rules, state, report, overflow=()):
             name, n = "nsit-{}-{}.md".format(slug, n), n + 1
         used.add(name)
         wanted[name] = path_rules_file(list(paths), groups[paths])
+        legacy[name] = _legacy_files(name, paths, groups[paths])
     hashes = state.setdefault("rule_files", {})
     existing = []
     try:
@@ -260,7 +275,8 @@ def _render_path_rules(root, rules, state, report, overflow=()):
         raw = _read(path)
         current = raw.decode("utf-8", "replace") if raw is not None else None
         content = wanted.get(name)
-        if current is not None and current != content and hashes.get(name) != _sha(current):
+        if current is not None and current != content and hashes.get(name) != _sha(current) \
+                and current not in legacy.get(name, []):  # our old heading or wording is still ours (E167)
             report["flagged"].append(".claude/rules/{} (edited by hand; not overwritten)".format(name))
             continue
         if content is None:

@@ -262,6 +262,64 @@ class SizeTest(Base):
         kinds = {r["scope"]["kind"] for r in self.store.read()["rules"]}
         self.assertEqual(kinds, {"project"}, "overflow never changes where a rule applies")
 
+    def _overflow(self):
+        human = "".join("Line {}\n".format(i) for i in range(render.LONG_FILE + 5)).encode()
+        self.write(human)
+        self.add("Keep all dates in UTC")
+        render.render(self.store, self.root)
+        return os.path.join(self.root, ".claude", "rules", "nsit-project.md")
+
+    def _make_old(self, path):
+        with open(path) as f:
+            text = f.read()
+        old = text.replace(render.OVERFLOW_HEADING, render.OLD_OVERFLOW_HEADINGS[0]).replace("(said by Dana, ", "(Dana, ")
+        self.assertNotEqual(old, text)
+        with open(path, "w") as f:
+            f.write(old)
+        return old
+
+    def test_e167_overflow_file_has_the_section_heading(self):
+        over = self.read(self._overflow()).decode()
+        self.assertTrue(over.startswith("# Agreed rules for the whole project (kept by never-say-it-twice)\n"), over)
+        self.assertIn("(said by Dana, ", over)
+
+    def test_e167_old_overflow_file_is_re_rendered(self):
+        path = self._overflow()
+        self._make_old(path)
+        report = render.render(self.store, self.root)
+        self.assertEqual(report["flagged"], [])
+        self.assertTrue(self.read(path).decode().startswith(render.OVERFLOW_HEADING + "\n"))
+
+    def test_e167_old_overflow_file_is_ours_without_render_json(self):
+        path = self._overflow()
+        self._make_old(path)
+        os.unlink(os.path.join(self.store.dir, "render.json"))
+        report = render.render(self.store, self.root)
+        self.assertFalse([f for f in report["flagged"] if "nsit-project" in f], report)
+        self.assertIn("(said by Dana, ", self.read(path).decode())
+
+    def test_e167_old_overflow_file_edited_by_hand_is_flagged(self):
+        path = self._overflow()
+        old = self._make_old(path)
+        with open(path, "w") as f:
+            f.write(old + "- My own note.\n")
+        os.unlink(os.path.join(self.store.dir, "render.json"))
+        report = render.render(self.store, self.root)
+        self.assertTrue([f for f in report["flagged"] if "nsit-project" in f])
+        self.assertIn("- My own note.", self.read(path).decode())
+
+    def test_e167_old_path_rules_file_is_ours_without_render_json(self):
+        self.add("Never edit old migrations", scope={"kind": "paths", "paths": ["db/migrations/"]})
+        render.render(self.store, self.root)
+        path = os.path.join(self.root, ".claude", "rules", "nsit-db-migrations.md")
+        with open(path) as f:
+            text = f.read()
+        with open(path, "w") as f:
+            f.write(text.replace("(said by Dana, ", "(Dana, "))
+        os.unlink(os.path.join(self.store.dir, "render.json"))
+        self.assertEqual(render.render(self.store, self.root)["flagged"], [])
+        self.assertIn("(said by Dana, ", self.read(path).decode())
+
     def test_e105_long_claude_md_is_not_made_longer(self):
         human = "".join("Line {}\n".format(i) for i in range(render.LONG_FILE + 5)).encode()
         self.write(human)
