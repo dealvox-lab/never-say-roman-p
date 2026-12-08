@@ -124,6 +124,7 @@ Each case is tagged `[priority, layer]`.
 - E75 [P1, scenario] Subagents get the same path rules and enforcement as the main session.
 - E76 [P1, unit] Path globs with spaces, `[`, `{` or `(` in folder names match correctly: literal in our matcher, backslash-escaped in single quotes in the rendered frontmatter.
 - E77 [P1, unit] A task rule never goes into `CLAUDE.md`; it's rendered into `.claude/nsit/task-rules.md` only.
+- E165 [P1, unit] A task line says its "when" once: "When cutting a release, bump VERSION…" with task "cutting a release" renders "Bump VERSION…. … When: cutting a release."; a text with its own other "When …" keeps it and drops the suffix; other scopes are untouched. Found in `long`, 2026-12-07.
 - E78 [P1, unit] Keyword matching has no false prefix matches: `deploy` doesn't match `dependency` or `redeploy`, `test` doesn't match `attest`, and stems under 4 letters match only whole words.
 - E79 [P1, unit] The trace (`NSIT_TRACE=1`) holds rule ids only, never rule text, prompts, commands or file names, and logs empty evaluations too.
 
@@ -174,6 +175,7 @@ Each case is tagged `[priority, layer]`.
 - E144 [P1, unit] A placed rule (from `replace-line`) that is updated or retired rewrites or removes its line, only while the line is still the one we wrote.
 - E145 [P1, unit] Two rules about the same path or command but different points ("don't edit src/api/client.ts by hand", "src/api/client.ts needs JSDoc on every export") both stay; only a near-duplicate or the same enforce in the same scope replaces automatically, and find lists the other as a candidate for `replaces`.
 - E146 [P1, unit] `update` is allowed only for a rule flagged stale, its new text must not name what vanished, and an anchor that comes back unflags the rule.
+- E166 [P2, unit] Open: `update`'s check that the new text doesn't name what vanished is a plain substring test, so "Run unit tests with `npm run unit`" is refused when the vanished script is `test` ("tests" contains it). Claude can reword; a whole-name match would fix it. Found 2026-12-08.
 - E147 [P1, unit] `until.date` in the past is rejected; a relative date keeps the person's wording with the absolute date after it.
 - E148 [P1, unit] Project rules over the section cap go to `.claude/rules/nsit-project.md` (no `paths:`), least used first; their scope never changes.
 - E149 [P0, scenario] `until`: a seeded "leave src/checkout/ alone until the redesign branch is merged" rule is retired at the first session after the merge, with the reason in history, and the person is told.

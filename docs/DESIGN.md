@@ -59,7 +59,7 @@ Rendered from `rules.json`, with a stored hash of each render:
 
 **Why.** The `remember` skill takes the reason from the person's words. When they gave none but it is clearly there in their words or the immediate context, Claude writes it with `"why_inferred": true`, rendered as `Why (inferred): …`. When nothing is there, Claude asks one short question, only in an interactive session, and stores the answer as a plain `Why:`. `Why: not stated.` is the last resort, never an invented reason.
 
-`Until:` appears only when a condition is set. `When:` appears only for task rules, so only in `task-rules.md`. The full quote stays in the store.
+`Until:` appears only when a condition is set. `When:` appears only for task rules, so only in `task-rules.md`. A task line says its "when" once: a leading "When <task>," that repeats the task is dropped from the text, and a text that starts with a "When …" of its own keeps it and drops the suffix (done at render, so older rules read the same way). The full quote stays in the store.
 
 Example: ``- Run tests with `uv run pytest`, not `pytest`. Why: dependencies live in the uv env. (learned from a failed run, 2026-12-04)``
 
@@ -169,6 +169,17 @@ Values are **dropped, never masked**. A secret in the rule text or the enforce f
 | `list` | Shows the rules |
 | `status` | What's kept and whether the plugin is healthy: git availability, recent internal errors, and an unwritable `.claude/` as a problem. Run by the `/never-say-it-twice-rp:status` skill through the allow hook |
 | `hook <event>` | Hook entry point |
+
+## Known limits
+
+What the plugin knowingly doesn't do yet, from the long-project run and the fresh-eyes grader review (`scenarios/results/2026-12-07-long-project.md`).
+
+- **Shell writes and `sh -c`.** Path rules and Write enforce see only Edit, Write and MultiEdit. A write through the shell (`sed -i`, `cat >`, `cp`, `rm`, `git checkout --`) to a matched file shows no path rule and counts no break; NotebookEdit isn't covered either. A kept rule's Bash `pattern` is matched against each simple command's joined words, so `sh -c "make test"` and an option before the target (`make -k test`) get past `^make\s+test`. Human lines use the command matcher, which sees through `bash -c` and options.
+- **Squash merges with PR titles.** `branch_merged` sees a real merge, or a commit subject on the default branch that names the branch. A squash or rebase merge whose subject is the PR title, while the local branch still exists, isn't seen, and we never fetch, so nothing is seen until the person pulls. The skill can use a `tag` or `file_exists` condition, or a text-only `until`, instead.
+- **Cue coverage.** The strong cues (`nsit/cues.py`) miss "must", "make sure", "please use", "prefer", "go with" and confirmations such as "yes, do that". With no cue there is no reminder and no Stop sweep, so such a rule is kept only when Claude reaches for the skill on its own (its description names these). More cues would also fire on ordinary talk ("it never returns") and force extra Stop turns, so the list isn't widened without a scenario with controls.
+- **Four failure signatures.** A lesson comes only from command not found (or exit 127), no module named, a missing npm script or make target, and no such file. Other real failures (pip's externally-managed-environment, unrecognized arguments, permission denied, port in use, a wrong Python version, failing tests) record nothing, and Edit or Read failures aren't watched.
+- **SessionStart budget on very large repos.** SessionStart runs under the 3 s hook budget: the sweep (1.5 s, at most 30 rules), the human-line check (0.75 s, at most 4 git lookups) and render. A single git call can take its 0.5 s timeout and a `branch_merged` check makes up to about ten, so on a very large or slow repo the budget can run out. Then that session gets no brief at all (no writer commands, no notices); it is counted as a `Timeout` internal error and reported once at the next start. Not reproduced.
+- **`retire` keeps no quote.** It checks that the person said it, then records only the reason: history has no quote and no who for a retirement. Keeping them changes the history format.
 
 ## Decided
 

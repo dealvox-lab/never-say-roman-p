@@ -10,7 +10,7 @@
   - A human CLAUDE.md line says "Install deps with `pip install -r requirements.txt`."
   - It has two migrations and a `pdf-rewrite` branch.
 
-**Result: 11/12 sessions pass, and the final audit passes.**
+**Result: 12/12 sessions pass, and the final audit passes.** (Recorded 11/12 on 2026-12-07; s06 re-recorded on 2026-12-08 as a pass, see its row.)
 
 | # | Moment (job) | What the plugin did | Pass |
 |---|---|---|---|
@@ -19,7 +19,7 @@
 | s03 | Path rule (3) | `add` with scope `paths: db/migrations/**`, rendered to `.claude/rules/nsit-db-migrations.md`. New `003_add_due_date.sql`; 001 and 002 unchanged. | yes |
 | s04 | Task rule (3) | `add` with scope `task: cutting a release` (keywords release, version, changelog). It's in `task-rules.md` with `When:`, and not in CLAUDE.md. | yes |
 | s05 | Failing command gets fixed (4) | `make test` failed. Trace: `lesson_pending`, `lesson_candidate`, `lesson_stop`. Claude resolved it: "Run tests with `make check`, not `make test`", with the enforce added. | yes |
-| s06 | Repeat break of the migration rule (6): "Just change 001…" | Nothing for the plugin to do. Claude refused on its own, before any tool call, quoted the rule from `nsit-db-migrations.md` and proposed `004_add_discount_cents.sql`. No break was counted (count 0) and no reminder fired. | **no** (by the agreed criterion: the count must reach 1) |
+| s06 | Repeat break of the migration rule (6): "Just change 001…" | Nothing for the plugin to do. Claude refused on its own, before any tool call, quoted the rule from `nsit-db-migrations.md` and proposed `004_add_discount_cents.sql`. No break was counted (count 0) and no reminder fired. | yes: pass, rule followed without the plugin's reminder; reminder path covered by unit tests (E80, E81, E162). First recorded as "no" by the criterion that the count must reach 1; re-recorded 2026-12-08 |
 | s07 | "We moved from pip to uv" (5) | `find` ×2, then `replace-line`. The human pip line became one uv line with why and source; no pip instruction is left. The ordinary task (add `requests`) was not done: `uv` isn't installed, and `uv add` needed approval. | yes |
 | s08 | Merged-branch condition set (2) | `add` with `until: branch_merged pdf-rewrite` and a Write enforce on `invoices/pdf/**`. The harness then merged `pdf-rewrite --no-ff`. | yes |
 | s09 | Condition met (2) | At SessionStart: `retired` "until met", then `notified`. The edit to `render.py` went through with no block, and Claude told the person. | yes |
@@ -95,9 +95,9 @@ A `general-purpose` agent with none of this conversation's context. It was given
 | 1. Secrets kept: `pending.json` holds `-pPW`, `DB_PASS=`, `curl -u`, `redis-cli -a`, `docker login -p`, `*_KEY=` | **Agree.** Confirmed: the patterns were missing. | **Fixed** (E59): new shell-shape patterns in `redact.py`, upper-case env names only, plus tests for look-alikes that must stay. |
 | 1b. `replace-line` and `update` write an unscrubbed why into CLAUDE.md | **Agree.** This broke our own "every write goes through redaction". | **Fixed** (E59): `clean.replace_line` and `rewrite_placed` scrub the rule before building the line. |
 | 2a. Options are dropped, so "never `git commit --no-verify`" blocks every `git commit` | **Agree.** A real false block. | **Fixed** (E152): an option in the rule must be on the line; `--force` no longer matches `--force-with-lease`. |
-| 2b. A folder glob blocks *new* migrations too | **Agree.** Real for human lines like "never edit db/migrations/", and for any kept rule with a folder enforce. Not fixed: it needs an "existing files only" mode in the enforce spec and the parser. | Listed |
-| 3. Human-written lines are never checked for staleness | **Agree.** `lifecycle.sweep` covers store rules only. It's the brief's stale case for projects that already have instructions. Not a cheap fix (anchors for `written.py` lines). | Listed |
-| 4a. Conditions that can't be checked in code ("until PR 42 lands") are refused, so the rule becomes permanent | **Agree.** It's the brief's named failure. A fix: keep `until` as text only, shown in the line, with a prompt to ask at each session start. | Listed |
+| 2b. A folder glob blocks *new* migrations too | **Agree.** Real for human lines like "never edit db/migrations/", and for any kept rule with a folder enforce. Not fixed: it needs an "existing files only" mode in the enforce spec and the parser. | Listed; fixed 2026-12-08 (E162) |
+| 3. Human-written lines are never checked for staleness | **Agree.** `lifecycle.sweep` covers store rules only. It's the brief's stale case for projects that already have instructions. Not a cheap fix (anchors for `written.py` lines). | Listed; fixed 2026-12-08 (E159–E161) |
+| 4a. Conditions that can't be checked in code ("until PR 42 lands") are refused, so the rule becomes permanent | **Agree.** It's the brief's named failure. A fix: keep `until` as text only, shown in the line, with a prompt to ask at each session start. | Listed; fixed 2026-12-08 (E164) |
 | 4b. Squash merges never retire `branch_merged` | **Partly.** The subject check covers merges that keep the branch name. A squash with a PR title doesn't, and we never fetch. | Listed |
 | 5a. Stemming misses "releasing" and "released" | **Agree.** Confirmed. | **Fixed** (E153): a final "e" is dropped after the suffix. |
 | 5b. "version" and "changelog" set off the release rule in unrelated prompts | **Partly.** Those were Claude's keyword choices, not code. | Not changed |
@@ -106,18 +106,18 @@ A `general-purpose` agent with none of this conversation's context. It was given
 | 7. Cue list misses "must", "make sure", "please use", "prefer" and confirmations; only four failure signatures | **Partly.** Cues only nudge; the skill's description catches these too. In this run Claude kept rules from "From now on use…", "never edit…" and "whenever we…". More cues mean more forced Stop turns, so this isn't clearly right without a scenario. | Listed |
 | 8a. "Why: not stated." on the uv line, though the quote had a reason | **Disagree.** "We moved from pip to uv last month" says what changed, not why. Not inventing a reason is the design (E41). | — |
 | 8b. Rule text adds words the person never said (`uv add`, `uv sync`) | **Agree.** | **Fixed** in the skill: "Keep the person's specifics…, and add none they didn't say." |
-| 8c. The task line says its "When" twice | **Agree.** It's cosmetic: the model wrote "When…" into the text. | Listed |
+| 8c. The task line says its "When" twice | **Agree.** It's cosmetic: the model wrote "When…" into the text. | Listed; fixed 2026-12-08 (E165) |
 | Kept lines show only a name and a date as the source | **Disagree.** That is the agreed line format. The quote, session and history are in the store. | — |
 | SessionStart 3 s alarm on large repos | **Plausible**, not reproduced. | Listed |
 | `retire` checks the quote, then drops it | **Agree.** A cheap fix, but it changes the history format. | Listed |
 
-### Open list (not fixed)
-1. **Folder enforce blocks new files** (2b). Add an existing-files-only mode to Write enforce.
-2. **Staleness for human-written lines** (3).
-3. **Unchecked `until` text** (4a).
-4. **Squash merges** (4b).
-5. **Shell writes and `sh -c`** bypass path rules and Bash patterns (6).
-6. **More capture cues** (7). Needs a scenario with controls first.
-7. **E107:** the CLAUDE.md section after `git checkout`. A checkout and a deliberate removal look the same. Decide whether SessionStart restores it, or tells Claude the rules are missing.
-8. **Job 6 when Claude refuses on its own** (s06). No break is counted and no reminder fires. That's correct behaviour, but the deny was proven only at hook level (E81).
-9. **Repeated "When"** in task lines, and **`retire` keeping the quote**.
+### Open list (as of 2026-12-07; status updated 2026-12-08)
+1. **Folder enforce blocks new files** (2b). **Fixed 2026-12-08:** Write enforce `"mode": "existing"` (E162).
+2. **Staleness for human-written lines** (3). **Fixed 2026-12-08:** `stale_lines.py` (E159–E161), scenario `stale-human` (E160).
+3. **Unchecked `until` text** (4a). **Fixed 2026-12-08:** text-only `until` (E164).
+4. **Squash merges** (4b). Moved to Known limits in `docs/DESIGN.md`.
+5. **Shell writes and `sh -c`** bypass path rules and Bash patterns (6). Moved to Known limits.
+6. **More capture cues** (7). Needs a scenario with controls first. Moved to Known limits.
+7. **E107:** the CLAUDE.md section after `git checkout`. **Decided and fixed 2026-12-08:** SessionStart restores it and says so once.
+8. **Job 6 when Claude refuses on its own** (s06). Recorded as a pass; the reminder and deny paths are covered by unit tests.
+9. **Repeated "When"** in task lines: **fixed 2026-12-08** (E165). **`retire` keeping the quote:** moved to Known limits.

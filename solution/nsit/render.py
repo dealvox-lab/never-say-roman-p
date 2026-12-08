@@ -37,8 +37,36 @@ def _sha(text):
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
+_WHEN_LEAD = re.compile(r"^when\s+([^,;]+)[,;]\s*(\S.*)$", re.I)
+
+
+def _words(s):
+    return " ".join(re.findall(r"\w+", (s or "").lower()))
+
+
+def _task_text(text, task):
+    """(text, show the When: suffix): a task line says its "when" once. A leading "When <task>," that
+    repeats the task is dropped from the text; a text that starts with its own other "When ..." keeps it,
+    and the suffix goes."""
+    m = _WHEN_LEAD.match(text)
+    if m:
+        lead, rest = _words(m.group(1)), _words(task)
+        if lead and rest and (lead == rest or rest in lead or lead in rest):
+            body = m.group(2)
+            return body[:1].upper() + body[1:], True
+        return text, False
+    if re.match(r"^when\b", text, re.I):
+        return text, False
+    return text, True
+
+
 def line_for(rule):
     text = rule.get("text", "").strip().rstrip(".")
+    scope = rule.get("scope") if isinstance(rule.get("scope"), dict) else {}
+    task = scope.get("task") if scope.get("kind") == "task" and isinstance(scope.get("task"), str) else None
+    show_when = False
+    if task and task.strip():
+        text, show_when = _task_text(text, task.strip())
     why = (rule.get("why") or "not stated").strip().rstrip(".")
     src = rule.get("source", {})
     label = "Why (inferred)" if rule.get("why_inferred") and why != "not stated" else "Why"
@@ -46,8 +74,7 @@ def line_for(rule):
     until = rule.get("until")
     if isinstance(until, dict) and isinstance(until.get("text"), str) and until["text"].strip():
         out += " Until: {}.".format(until["text"].strip().rstrip("."))
-    task = rule.get("scope", {}).get("task")
-    if rule.get("scope", {}).get("kind") == "task" and task:
+    if show_when:
         out += " When: {}.".format(task.strip().rstrip("."))
     return out
 

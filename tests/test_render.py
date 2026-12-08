@@ -156,6 +156,22 @@ class OtherScopesTest(RenderBase):
         self.assertNotIn("why_inferred", kept["Use pathlib"])
         self.assertNotIn("why_inferred", kept["Keep money in cents"])
 
+    def test_e165_task_line_says_when_once(self):
+        def line(text, task):
+            return render.line_for({"text": text, "why": "w", "source": {"who": "D", "date": "2026-12-08"},
+                                    "scope": {"kind": "task", "task": task}})
+        self.assertEqual(line("When cutting a release, bump VERSION and add a line to CHANGELOG.md", "cutting a release"),
+                         "- Bump VERSION and add a line to CHANGELOG.md. Why: w. (D, 2026-12-08) When: cutting a release.")
+        self.assertEqual(line("When releasing to prod, tag first", "releasing"),
+                         "- Tag first. Why: w. (D, 2026-12-08) When: releasing.", "the lead holds the task")
+        self.assertEqual(line("When the build is red, fix it before deploying", "deploying"),
+                         "- When the build is red, fix it before deploying. Why: w. (D, 2026-12-08)",
+                         "its own other When stays, and the suffix goes")
+        self.assertEqual(line("Bump VERSION", "cutting a release"),
+                         "- Bump VERSION. Why: w. (D, 2026-12-08) When: cutting a release.")
+        self.assertTrue(render.line_for({"text": "When in doubt, ask", "scope": {"kind": "project"}})
+                        .startswith("- When in doubt, ask. Why: not stated."), "other scopes are untouched")
+
     def test_e10_empty_store_creates_nothing(self):
         report = render.render(self.store, self.root)
         self.assertEqual(report, {"written": [], "flagged": [], "notes": []})
