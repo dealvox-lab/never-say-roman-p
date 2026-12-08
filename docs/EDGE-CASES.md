@@ -17,7 +17,7 @@ Each case is tagged `[priority, layer]`.
 
 | Job | P0 cases |
 |---|---|
-| 1. Remember what was agreed, and why | E40, E163 |
+| 1. Remember what was agreed, and why | E40, E163, E107 |
 | 2. Know when a rule stops applying | E60 (condition met), E65 (code moved), E149, E150, E159, E160, E164 |
 | 3. Apply a rule only where it belongs | E70 |
 | 4. Learn from what went wrong | E92 |
@@ -61,7 +61,7 @@ Each case is tagged `[priority, layer]`.
 - E22 [P1, unit] Nested `CLAUDE.md` files are left as they are, and `find` searches them.
 - E23 [P1, unit] Existing `.claude/rules/` files: no name clash, and we never touch them.
 - E24 [P1, unit] A person edits inside our section: the hash differs, so we flag it and don't overwrite.
-- E25 [P2, unit] A person deletes our section: we don't fight it; status reports it, and the next rule re-creates the section.
+- E25 [P2, unit] A person deletes our section: SessionStart restores it from the store and says so once (decided with E107, 2026-12-08); "forget …" is how a rule is dropped for good.
 - E26 [P0, unit] A human line contradicts a new rule: replace that exact line only.
 - E27 [P1, unit] CRLF line endings, a missing final newline or a BOM are kept as they were.
 - E28 [P2, unit] `CLAUDE.md` is a symlink: write through it, don't replace it.
@@ -161,7 +161,7 @@ Each case is tagged `[priority, layer]`.
 - E104 [P1, scenario] Someone runs `git checkout .`: the re-render at SessionStart restores our section.
 - E105 [P1, unit] An existing `CLAUDE.md` is already over 200 lines: we don't make it longer, and say so once.
 - E106 [P1, scenario] `long`: one sandbox, 12 real sessions in a row with every job, no seeding (`scenarios/long.py`). After the last one, every kept line has why, source and where it applies; no duplicates or contradictions; the fake key from a prompt is nowhere in the project, its git history or the plugin's temp files; status is healthy.
-- E107 [P1, scenario] `git checkout -- CLAUDE.md` drops our section: SessionStart flags it as "removed by hand" and leaves it out until the next rule is kept, so E104 is not met as written. A checkout and a deliberate removal look the same; open decision. Found in `long`, 2026-12-07.
+- E107 [P0, unit] `git checkout -- CLAUDE.md` drops our section (or the file is deleted): SessionStart restores it from the store and says once "restored N kept rules to CLAUDE.md; say 'forget …' to drop one". A checkout and a deliberate removal look the same, so we restore, and "forget" is the way out. A section never written (store only) is still not created at SessionStart. Found in `long`, 2026-12-07; decided 2026-12-08.
 
 ## Conflicts
 - E110 [P1, unit] Two conflicting rules from different people: the newest wins, the older is marked replaced, and the person is told once.

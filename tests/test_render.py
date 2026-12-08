@@ -1,4 +1,4 @@
-"""Rendering: E20, E21, E24, E25, E27, path rules (E76), task rules (E77), empty store (E10)."""
+"""Rendering: E20, E21, E24, E25/E107 (restored), E27, path rules (E76), task rules (E77), empty store (E10)."""
 import os
 import tempfile
 import unittest
@@ -69,17 +69,33 @@ class ClaudeMdTest(RenderBase):
         self.assertEqual(self.read(), edited)
         self.assertTrue(any("edited by hand" in f for f in report["flagged"]))
 
-    def test_e25_deleted_section_returns_only_with_the_next_rule(self):
+    def test_e107_removed_section_is_restored_and_said_once(self):
         with open(self.md, "w") as f:
             f.write("# Project\n")
-        self.add(rule("Keep all dates in UTC"))
-        with open(self.md, "w") as f:
+        self.add(rule("Keep all dates in UTC"), rule("Use tabs"))
+        whole = self.read()
+        with open(self.md, "w") as f:  # git checkout -- CLAUDE.md
             f.write("# Project\n")
         report = render.render(self.store, self.root, allow_create=False)
+        self.assertEqual(self.read(), whole)
+        self.assertEqual(report["notes"], ["restored 2 kept rules to CLAUDE.md; say 'forget …' to drop one"])
+        self.assertEqual(report["flagged"], [])
+        self.assertEqual(render.render(self.store, self.root, allow_create=False)["notes"], [], "said once")
+
+    def test_e107_deleted_file_is_restored_too(self):
+        self.add(rule("Keep all dates in UTC"))
+        os.unlink(self.md)
+        report = render.render(self.store, self.root, allow_create=False)
+        self.assertIn(b"Keep all dates in UTC", self.read())
+        self.assertIn("restored 1 kept rule to CLAUDE.md", report["notes"][0])
+
+    def test_never_written_section_is_not_created_at_session_start(self):
+        with open(self.md, "w") as f:
+            f.write("# Project\n")
+        rules.add(self.store, rule("Keep all dates in UTC"), self.root)
+        report = render.render(self.store, self.root, allow_create=False)
         self.assertEqual(self.read(), b"# Project\n")
-        self.assertTrue(report["flagged"])
-        self.add(rule("Use tabs"))
-        self.assertIn(b"Use tabs", self.read())
+        self.assertEqual(report["notes"], [])
 
     def test_e27_crlf_and_bom_kept(self):
         human = b"\xef\xbb\xbf# Project\r\n\r\nLine\r\n"

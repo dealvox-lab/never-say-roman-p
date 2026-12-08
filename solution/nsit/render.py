@@ -2,7 +2,8 @@
 
 - Project-wide rules: a marked section in CLAUDE.md. Created lazily (with @AGENTS.md first when only
   AGENTS.md exists). Bytes outside the markers never change; BOM and line endings are kept.
-  A hand-edited section (hash differs from our last render) is flagged and left alone.
+  A hand-edited section (hash differs from our last render) is flagged and left alone. A section we wrote
+  that is gone (a `git checkout`, a deletion) is restored from the store, and that is said once.
 - Path rules: .claude/rules/nsit-<slug>.md with `paths:` frontmatter, one file per path list.
 - Task rules: .claude/nsit/task-rules.md, for people only (Claude Code doesn't load it).
 - Placed rules (put in place of a line by replace-line) live in that file's line, never in our section.
@@ -99,13 +100,23 @@ def section_body(rules):
     return "\n".join([HEADING, NOTE, ""] + [line_for(r) for r in rules])
 
 
+def _restored(report, n):
+    report["notes"].append("restored {} kept rule{} to CLAUDE.md; say 'forget …' to drop one".format(
+        n, "" if n == 1 else "s"))
+
+
 def _render_claude_md(root, rules, state, allow_create, report):
     path = os.path.join(root, "CLAUDE.md")
     raw = _read(path)
     body = section_body(rules) if rules else None
+    # We wrote the section before and it's gone (a `git checkout`, a hand edit): put it back from the store,
+    # and say so once. A checkout and a deliberate removal look the same; "forget" drops a rule for good.
+    restore = bool(body is not None and state.get("claude_md"))
     if raw is None:
-        if body is None or not allow_create:
+        if body is None or not (allow_create or restore):
             return
+        if restore:
+            _restored(report, len(rules))
         prefix = "@AGENTS.md\n\n" if os.path.isfile(os.path.join(root, "AGENTS.md")) else ""
         atomic_write_bytes(path, (prefix + START + "\n" + body + "\n" + END + "\n").encode("utf-8"))
         state["claude_md"] = _sha(body)
@@ -137,11 +148,10 @@ def _render_claude_md(root, rules, state, allow_create, report):
         return
     if body is None:
         return
-    if state.get("claude_md") and not allow_create:
-        report["flagged"].append("CLAUDE.md (our section was removed by hand; it returns with the next rule)")
+    if not (allow_create or restore):
         return
-    if not allow_create:
-        return
+    if restore:
+        _restored(report, len(rules))
     if not norm or norm.endswith("\n\n"):
         sep = ""
     elif norm.endswith("\n"):

@@ -221,5 +221,25 @@ class StatusTest(unittest.TestCase):
             self.assertIn("nsit: unhealthy", r.stdout.decode())
 
 
+class RestoreSectionTest(HookBase):
+    """E107: SessionStart puts back a section a `git checkout` removed, and tells the person once."""
+    def test_e107_session_start_restores_and_tells_once(self):
+        sys.path.insert(0, SOLUTION)
+        from nsit import render, rules
+        from nsit.store import Store
+        store = Store(self.cwd)
+        with open(os.path.join(self.cwd, "CLAUDE.md"), "w") as f:
+            f.write("# Project\n")
+        rules.add(store, {"text": "Keep all dates in UTC", "quote": UTC_PROMPT, "who": "Dana"}, self.cwd)
+        render.render(store, self.cwd)
+        with open(os.path.join(self.cwd, "CLAUDE.md"), "w") as f:
+            f.write("# Project\n")
+        out = self.hook("SessionStart", {"source": "startup"})
+        self.assertIn("restored 1 kept rule to CLAUDE.md; say 'forget …' to drop one", out["systemMessage"])
+        with open(os.path.join(self.cwd, "CLAUDE.md")) as f:
+            self.assertIn("Keep all dates in UTC", f.read())
+        self.assertNotIn("systemMessage", self.hook("SessionStart", {"session_id": "s2", "source": "startup"}))
+
+
 if __name__ == "__main__":
     unittest.main()
