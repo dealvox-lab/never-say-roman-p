@@ -10,9 +10,11 @@ A rule is enforceable when it has an `enforce` spec (kept rules) or is an enforc
 
 Counts live in .claude/nsit/breaks.json (ids and numbers only), under the store lock. Stale rules
 and rules whose until-condition is met never count. Kept rules win over written ones on the same call.
-A correction in the person's prompt ("I told you", "how many times", "not X, Y", "again") counts as a
+A Write spec with mode "existing" matches only a file that already exists, so "never edit db/migrations/"
+lets a new migration through. A correction in the person's prompt ("I told you", "how many times", "not X, Y", "again") counts as a
 break of the rule it names.
 """
+import os
 import re
 
 from . import conditions, globs, match, redact, render, session, trace, written
@@ -74,8 +76,21 @@ def validate(raw, root=None):
         ex = globs.normalise(example, root) or ""
         if not globs.matches(g, ex.rstrip("*").rstrip("/") if ex.endswith("/**") else ex):
             return None, "enforce.glob doesn't match its own example"
-        return {"tool": "Write", "glob": g, "instead": instead.strip(), "example": example.strip()}, None
+        mode = raw.get("mode")
+        if mode not in (None, "any", "existing"):
+            return None, "enforce.mode must be \"existing\" (only files that already exist) or \"any\""
+        spec = {"tool": "Write", "glob": g, "instead": instead.strip(), "example": example.strip()}
+        if mode == "existing":
+            spec["mode"] = "existing"
+        return spec, None
     return None, "enforce.tool must be Bash or Write"
+
+
+def write_hit(spec, root, rel):
+    """A write to rel breaks a Write spec: the glob matches, and with mode "existing" the file is already there."""
+    if not rel or not globs.matches(spec.get("glob", ""), rel):
+        return False
+    return spec.get("mode") != "existing" or os.path.lexists(os.path.join(root, rel))
 
 
 def _bash_hit(rx, command):
@@ -103,7 +118,7 @@ def _kept(root, tool, command, rel):
         try:
             if tool == "Bash" and e.get("tool") == "Bash" and _bash_hit(re.compile(e.get("pattern", "")), command):
                 hits.append(r)
-            elif tool == "Write" and e.get("tool") == "Write" and rel and globs.matches(e.get("glob", ""), rel):
+            elif tool == "Write" and e.get("tool") == "Write" and write_hit(e, root, rel):
                 hits.append(r)
         except re.error:
             continue
@@ -143,7 +158,7 @@ def _written_hits(data, root, tool, command, rel):
             continue
         if tool == "Bash" and not match.runs(rec.get("command", ""), command):
             continue
-        if tool == "Write" and not (rel and globs.matches(rec.get("glob", ""), rel)):
+        if tool == "Write" and not write_hit(rec, root, rel):
             continue
         text = written.current_text(root, rec)
         if text is None:

@@ -84,10 +84,12 @@ PreToolUse fires for subagents' tool calls as well, so subagents get the same pa
   - A line needs a cue (never, don't, do not, avoid, instead of, deprecated) and a backticked span.
   - Double negatives are skipped (forget, skip, omit, miss, hesitate, fail to, leave out).
   - The span counts only directly after the cue, after run/use/call/execute/invoke (a command), or after edit/modify/change/touch/write to (a path). Any other verb (commit, push, install, …) is left as a plain instruction.
+  - After edit, modify or change, the path gets mode `existing`: those verbs name changing a file that is there, not making one.
   - The instead is a later span after use/prefer/run in another clause, never after without/with/unless.
 
 **Enforce spec.**
-- **Shape:** `{"tool": "Bash", "pattern", "instead", "example"}`, or `{"tool": "Write", "glob", "instead", "example"}`.
+- **Shape:** `{"tool": "Bash", "pattern", "instead", "example"}`, or `{"tool": "Write", "glob", "instead", "example"[, "mode": "existing"]}`.
+- **Write mode:** `"existing"` matches only a file that already exists when the write is checked, so "never edit db/migrations/" lets a new migration through and blocks changing an old one. Without it, any write to a matching path counts. The skill uses it for "never edit / change / modify …" rules.
 - **Bash matching:** the pattern is matched against each simple command of the line on its own, so `cd x && npm test` matches and `echo npm test` doesn't.
 - **Writer checks:** it rejects a pattern that doesn't compile, is over 200 characters, has a nested repeat, or doesn't match its example. Adding the same rule with enforce to one kept without it adds the enforce.
 

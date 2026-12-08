@@ -41,6 +41,13 @@ class WrittenParserTest(unittest.TestCase):
             got = (s["tool"], s.get("command") or s.get("glob"), s["instead"])
             self.assertEqual(got, want, line)
 
+    def test_edit_modify_change_mean_existing_files_only(self):
+        for line in ("Never edit `db/migrations/`; always add a new migration.", "Don't modify `vendor/`.",
+                     "Do not change `db/schema.sql` by hand."):
+            self.assertEqual(self.spec(line).get("mode"), "existing", line)
+        for line in ("Don't touch `vendor/`.", "Never write to `dist/`.", "Never `config/prod.yml`."):
+            self.assertNotIn("mode", self.spec(line), line)
+
     def test_double_negatives_never_enforce(self):
         for line in ("Don't forget to run `make lint`.", "Never skip `npm run typecheck`.",
                      "Do not omit `--frozen-lockfile`.", "Never miss `make fmt` before a commit.",
@@ -113,6 +120,13 @@ class EnforceValidationTest(unittest.TestCase):
         spec, err = enforce.validate({"tool": "Write", "glob": "config/prod.yml", "instead": "edit config/staging.yml",
                                       "example": "config/prod.yml"})
         self.assertIsNone(err)
+
+    def test_write_mode(self):
+        base = {"tool": "Write", "glob": "db/migrations/**", "instead": "add a new one", "example": "db/migrations/001.sql"}
+        self.assertEqual(enforce.validate(dict(base, mode="existing"))[0]["mode"], "existing")
+        self.assertNotIn("mode", enforce.validate(dict(base, mode="any"))[0])
+        self.assertNotIn("mode", enforce.validate(base)[0])
+        self.assertIsNotNone(enforce.validate(dict(base, mode="new"))[1])
 
 
 class BreakHookBase(HookBase):
@@ -214,6 +228,43 @@ class BreakTest(BreakHookBase):
         self.assertNotIn("permissionDecision", first["hookSpecificOutput"])
         self.assertEqual(self.hook("PreToolUse", payload)["hookSpecificOutput"]["permissionDecision"], "deny")
         self.assertEqual(self.counts(), {rid: 2})
+
+
+class ExistingModeTest(BreakHookBase):
+    """E162: "never edit db/migrations/" lets a new migration through and blocks editing an old one."""
+    def setUp(self):
+        super().setUp()
+        os.makedirs(os.path.join(self.cwd, "db", "migrations"))
+        with open(os.path.join(self.cwd, "db", "migrations", "001_init.sql"), "w") as f:
+            f.write("create table t (id int);\n")
+
+    def write_call(self, name, tool="Write"):
+        path = os.path.join(self.cwd, "db", "migrations", name)
+        return self.hook("PreToolUse", {"tool_name": tool, "tool_input": {"file_path": path, "content": "x"}})
+
+    def check_mode(self, rid):
+        self.assertIsNone(self.write_call("003_add_due_date.sql"), "a new migration is not a break")
+        self.assertEqual(self.counts(), {})
+        first = self.write_call("001_init.sql", "Edit")["hookSpecificOutput"]
+        self.assertNotIn("permissionDecision", first, "first break: a reminder only")
+        second = self.write_call("001_init.sql", "Edit")["hookSpecificOutput"]
+        self.assertEqual(second["permissionDecision"], "deny")
+        self.assertEqual(self.counts(), {rid: 2})
+        self.assertIsNone(self.write_call("004_more.sql"), "still fine after the deny")
+
+    def test_e162_written_line(self):
+        line = "Never edit `db/migrations/`; always add a new migration."
+        self.claude_md("# Shop\n\n" + line + "\n")
+        self.start()
+        self.check_mode(written.line_id("CLAUDE.md", line))
+
+    def test_e162_kept_rule_from_the_skill(self):
+        rid = self.add_store_rule({"text": "Never edit an existing migration; add a new one", "why": "prod ran them",
+                                   "quote": "never edit db/migrations, always add a new one",
+                                   "enforce": {"tool": "Write", "glob": "db/migrations/", "mode": "existing",
+                                               "instead": "add a new migration",
+                                               "example": "db/migrations/001_init.sql"}})
+        self.check_mode(rid)
 
 
 class WrittenBreakTest(BreakHookBase):

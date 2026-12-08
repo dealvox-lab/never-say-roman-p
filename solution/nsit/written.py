@@ -7,7 +7,8 @@ purpose: a wrong block in someone's project is worse than a missed one, so when 
 - Double negatives are skipped: "Don't forget to run `make lint`", "Never skip `npm run typecheck`"
   (forget, skip, omit, miss, hesitate, fail to, leave out after the cue).
 - The forbidden span comes directly after the cue, or after run/use/call/execute/invoke (a command)
-  or edit/modify/change/touch/write to (a path). Any other verb (commit, push, install, ...) gives
+  or edit/modify/change/touch/write to (a path). After edit, modify or change the path rule has
+  mode "existing": it matches only files that already exist, so a new file in the folder is fine. Any other verb (commit, push, install, ...) gives
   nothing: "Never commit `.env`" stays a plain instruction.
 - "`X` instead of `Y`" forbids Y; "`Y` is deprecated" forbids Y.
 - The instead is a later span after use/prefer/run in another clause (after `;`, `,` or "instead").
@@ -31,6 +32,7 @@ _CUE = re.compile(r"\b(?:never|don{q}?t|do not|avoid)\b".format(q=_Q), re.I)
 _SKIP = re.compile(r"\s*(?:ever\s+)?(?:forget|skip|omit|miss|hesitate|fail\s+to|leave\s+out)\b", re.I)
 _BASH_VERBS = ("run", "use", "call", "execute", "invoke")
 _WRITE_VERBS = ("edit", "modify", "change", "touch", "write to")
+_EXISTING_VERBS = ("edit", "modify", "change")  # these name changing a file that is there, not making one
 _VERB = re.compile(r"^\s*(?:ever\s+)?(?:(run|use|call|execute|invoke|edit|modify|change|touch|write\s+to)\s+)?"
                    r"(?:the\s+)?$", re.I)
 _SPAN = re.compile(r"`([^`\n]+)`")
@@ -64,11 +66,16 @@ def _instead(line, spans, after):
     return None
 
 
-def _spec(kind, span, instead):
+def _spec(kind, span, instead, existing=False):
     span = span.strip()
     if kind == "Write":
         g = globs.normalise(span)
-        return {"tool": "Write", "glob": g, "instead": instead} if g else None
+        if not g:
+            return None
+        spec = {"tool": "Write", "glob": g, "instead": instead}
+        if existing:  # "never edit db/migrations/": a new migration is fine, changing an old one isn't
+            spec["mode"] = "existing"
+        return spec
     if not _PROGRAM.match(span):
         return None
     return {"tool": "Bash", "command": span, "instead": instead}
@@ -108,7 +115,7 @@ def parse_line(line):
         kind = "Write"
     else:
         kind = "Write" if _path_shaped(nxt.group(1)) else "Bash"
-    return _spec(kind, nxt.group(1), _instead(line, spans, nxt.end()))
+    return _spec(kind, nxt.group(1), _instead(line, spans, nxt.end()), existing=v in _EXISTING_VERBS)
 
 
 def _files(root):

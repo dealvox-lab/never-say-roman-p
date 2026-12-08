@@ -22,7 +22,7 @@ Each case is tagged `[priority, layer]`.
 | 3. Apply a rule only where it belongs | E70 |
 | 4. Learn from what went wrong | E92 |
 | 5. Keep the instructions clean | E26, E151 |
-| 6. Stop a rule being broken again | E81 |
+| 6. Stop a rule being broken again | E81, E162 |
 | Safety: never keep a secret, no rules from file contents | E50–E57, E59, E49 |
 | Write path: the allow hook allows only the exact shape | E120–E131, E156 |
 | Portability | E07, E08, E09, E10, E15, E20, E35 |
@@ -137,6 +137,7 @@ Each case is tagged `[priority, layer]`.
 - E88 [P1, unit] A rule written by a person in `CLAUDE.md` or `.claude/rules/*.md` is enforced by file + line hash, never copied into the store. An edited line drops out. The parser enforces only a command or path right after the cue or after run/use/call/execute/invoke (command) or edit/modify/change/touch/write to (path). Double negatives ("Don't forget to run `make lint`", "Never skip `npm run typecheck`"), other verbs ("Never commit `.env`"), "Avoid using `any`" and spans after without/with/unless give no enforcement or no instead.
 - E89 [P1, unit] A correction cue ("I told you", "how many times", "not X, Y", "again" naming the forbidden command) counts as a break of the rule it names and points Claude at the skill to add enforce. A bare "again" with no match does nothing.
 - E152 [P1, unit] An option named in a rule's command must be on the line: "Never use `git commit --no-verify`" doesn't count a plain `git commit` as a break, and `git push --force` doesn't match `--force-with-lease`. Found by the fresh-eyes grader review, 2026-12-07.
+- E162 [P0, unit] "Never edit `db/migrations/`" (a human line, or a kept rule with Write `"mode": "existing"`): a new migration is no break and gets through every time; editing `001` is reminded once, then denied. The parser gives mode `existing` for edit, modify and change, never for touch or write to. Found by the fresh-eyes grader review, 2026-12-07.
 - E153 [P1, unit] Word forms of a keyword that ends in "e" match it: "releasing", "released" and "releases" match `release`; "migrating" and "migration" match `migrate`. Found by the fresh-eyes grader review, 2026-12-07.
 
 ## Failures and lessons

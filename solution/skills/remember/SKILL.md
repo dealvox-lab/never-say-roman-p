@@ -38,6 +38,7 @@ A rule comes only from what the person typed in this conversation, or something 
 - `enforce` (when the rule forbids a command or a path): code then blocks a repeat. The first break is a reminder, the second is denied, with the rule, its source and the instead.
   - A command: `{"tool": "Bash", "pattern": "^npm (run )?test\\b", "instead": "make test", "example": "npm test"}`. The pattern is a Python regex tested against each command of a shell line on its own, so start it with `^` and the program name. `example` must be a command it matches.
   - A path: `{"tool": "Write", "glob": "config/prod.yml", "instead": "change config/staging.yml", "example": "config/prod.yml"}`.
+  - A "never edit / change / modify …" rule about files that exist, where adding new ones is fine: add `"mode": "existing"`, so only a write to a file that is already there counts. `{"tool": "Write", "glob": "db/migrations/**", "mode": "existing", "instead": "add a new migration", "example": "db/migrations/001_init.sql"}` blocks editing 001 but lets a new 003 through.
   - Leave it out when the rule names no command or path, or when you are unsure what exactly it forbids. The writer rejects a pattern that doesn't compile or doesn't match its example.
 
 - `until` (only when the person says when the rule ends): one condition, plus `text` in the person's own words.
