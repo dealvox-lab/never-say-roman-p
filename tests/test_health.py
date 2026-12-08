@@ -1,4 +1,4 @@
-"""Graceful failure and status: E152 (unknown hook events), E153 (no git), E154 (.claude/ unwritable),
+"""Graceful failure and status: E157 (unknown hook events), E158 (no git), E154 (.claude/ unwritable),
 E155 (internal errors), and the status command's brief line and skill (E156's other half)."""
 import io
 import json
@@ -41,12 +41,12 @@ class HealthBase(HookBase):
 
 
 class UnknownEventTest(HealthBase):
-    def test_e152_every_registered_event_has_a_handler(self):
+    def test_e157_every_registered_event_has_a_handler(self):
         with open(os.path.join(SOLUTION, "hooks", "hooks.json")) as f:
             events = set(json.load(f)["hooks"])
         self.assertTrue(events <= set(hooks.HANDLERS), events - set(hooks.HANDLERS))
 
-    def test_e152_an_unknown_event_exits_0_silently(self):
+    def test_e157_an_unknown_event_exits_0_silently(self):
         self.assertIsNone(self.hook("SomeFutureEvent", {"hook_event_name": "SomeFutureEvent"}))
         self.assertIsNone(self.hook("", {}))
 
@@ -54,25 +54,25 @@ class UnknownEventTest(HealthBase):
 class NoGitTest(HealthBase):
     NO_GIT = {"PATH": "/nonexistent-nsit-test"}
 
-    def test_e153_git_missing_brief_says_it_once_per_project(self):
+    def test_e158_git_missing_brief_says_it_once_per_project(self):
         first = self.context(self.start("s1", **self.NO_GIT))
         self.assertIn(health.GIT_LINE, first)
         again = self.context(self.start("s2", **self.NO_GIT))
         self.assertNotIn("git: not available", again)
         self.assertIn("never-say-it-twice (project memory)", again)
 
-    def test_e153_not_a_repo_counts_as_not_available(self):
+    def test_e158_not_a_repo_counts_as_not_available(self):
         self.assertIn(health.GIT_LINE, self.context(self.start("s1")))  # a temp folder outside any repo
         self.assertNotIn("git: not available", self.context(self.start("s2")))
 
-    def test_e153_a_repo_says_nothing_and_clears_the_mark(self):
+    def test_e158_a_repo_says_nothing_and_clears_the_mark(self):
         self.start("s1")
         subprocess.run(["git", "init", "-q", self.cwd], check=True)
         self.assertNotIn("git: not available", self.context(self.start("s2")))
         code, out = self.status()
         self.assertIn("git:          ok", out)
 
-    def test_e153_status_shows_the_git_line_and_stays_healthy(self):
+    def test_e158_status_shows_the_git_line_and_stays_healthy(self):
         code, out = self.status(**self.NO_GIT)
         self.assertIn("git:          not available, git-based conditions stay active", out)
         self.assertEqual(code, 0, out)

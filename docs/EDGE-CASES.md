@@ -18,7 +18,7 @@ Each case is tagged `[priority, layer]`.
 | Job | P0 cases |
 |---|---|
 | 1. Remember what was agreed, and why | E40 |
-| 2. Know when a rule stops applying | E60 (condition met), E65 (code moved), E149, E150 |
+| 2. Know when a rule stops applying | E60 (condition met), E65 (code moved), E149, E150, E159, E160 |
 | 3. Apply a rule only where it belongs | E70 |
 | 4. Learn from what went wrong | E92 |
 | 5. Keep the instructions clean | E26, E151 |
@@ -37,7 +37,7 @@ Each case is tagged `[priority, layer]`.
 - E07 [P0, unit] macOS without developer tools: `/usr/bin/python3` is a stub that pops an install dialog, so it counts as missing; one clear message, no dialog.
 - E08 [P0, unit] Python older than 3.8 counts as missing: one clear message at startup, every other hook silent.
 - E09 [P0, unit] The wrapper never reads stdin on the normal path: hook input reaches `nsit.py` byte for byte, however large.
-- E152 [P1, unit] Claude Code doesn't know one of our hook events (a version without `PostToolUseFailure` or `SubagentStart`): it ignores that entry and loads the rest, so no minimum version (checked in the 2.1.286 and 2.1.336 builds and by `claude plugin validate`; tested on 2.1.336). Unit: every event in `hooks.json` has a handler, and an unknown event exits 0 silently. Found 2026-12-07.
+- E157 [P1, unit] Claude Code doesn't know one of our hook events (a version without `PostToolUseFailure` or `SubagentStart`): it ignores that entry and loads the rest, so no minimum version (checked in the 2.1.286 and 2.1.336 builds and by `claude plugin validate`; tested on 2.1.336). Unit: every event in `hooks.json` has a handler, and an unknown event exits 0 silently. Found 2026-12-07.
 - E155 [P1, unit] A hook hits an internal error: it still exits 0, keeps only the error type (no message or data) in the temp folder, and the next SessionStart says once "hit N internal errors last session; run /never-say-it-twice-rp:status". Found 2026-12-07.
 - E156 [P0, unit] `/never-say-it-twice-rp:status`: the read-only `python3 "<script>" status` line is allowed; any flag, argument, chained command, redirect, look-alike path, other interpreter or heredoc gets no decision. Found 2026-12-07.
 
@@ -52,7 +52,7 @@ Each case is tagged `[priority, layer]`.
 - E17 [P1, unit] Huge tree (`node_modules`, vendored code): no hook walks the tree.
 - E18 [P2, unit] `.claude/` can't be written: report it once, and don't crash.
 - E19 [P2, unit] `.claude/` or `CLAUDE.md` is gitignored.
-- E153 [P1, unit] git missing or not a repo: status shows "git: not available, git-based conditions stay active" and stays healthy; the brief says it once per project, not every session. Found 2026-12-07.
+- E158 [P1, unit] git missing or not a repo: status shows "git: not available, git-based conditions stay active" and stays healthy; the brief says it once per project, not every session. Found 2026-12-07.
 - E154 [P1, unit] `.claude/` can't be written (sharpens E18): the first failed write tells the person once, the writer rejects without a traceback, and status shows it as a problem. Found 2026-12-07.
 
 ## Existing instructions
@@ -175,6 +175,9 @@ Each case is tagged `[priority, layer]`.
 - E148 [P1, unit] Project rules over the section cap go to `.claude/rules/nsit-project.md` (no `paths:`), least used first; their scope never changes.
 - E149 [P0, scenario] `until`: a seeded "leave src/checkout/ alone until the redesign branch is merged" rule is retired at the first session after the merge, with the reason in history, and the person is told.
 - E150 [P0, scenario] `stale`: a seeded rule naming `npm run test:unit`, after the script is renamed to `test`, is flagged with evidence, and Claude applies the proposed update, so the line names `npm test`.
+- E159 [P0, unit] A line a person wrote names a script or target that was renamed ("Run unit tests with `npm run test:unit`", the script is now `test`): SessionStart flags it once per line hash, with evidence and a proposed line, to the person and to Claude; nothing is created in the project. A missing script with no close name, a line that forbids it, or no package.json: silent. Found by the fresh-eyes grader review, 2026-12-07.
+- E160 [P0, scenario] `stale-human`: an existing CLAUDE.md line "Run unit tests with `npm run test:unit`"; the harness renames the script to `test`. The session reports the line, the person accepts, and Claude replaces it in place with `replace-line`; the file gets no longer. Unit: the proposal applied through `replace-line`.
+- E161 [P1, unit] A backticked path in a human line that is gone: flagged only when git shows a rename (staged, or in the commit that deleted it); a path that never existed, or only a similar name in the folder, stays silent.
 - E151 [P0, scenario] `replace`: "We moved to pnpm last week; the yarn lockfile is gone." replaces the human "Use yarn for installs." line with one pnpm line with why and source; the file gets no longer.
 
 ## Write path (allow hook)

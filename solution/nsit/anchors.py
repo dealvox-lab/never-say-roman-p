@@ -148,10 +148,13 @@ def _rename_pairs(out):
     return pairs
 
 
-def closest_path(root, name):
-    """(new path, how) for a vanished path, or (None, None)."""
-    staged = conditions.git(root, "diff", "--cached", "-M", "--name-status", "--no-color")
-    new = _renamed_to(name, _rename_pairs(staged))
+def staged_renames(root):
+    return _rename_pairs(conditions.git(root, "diff", "--cached", "-M", "--name-status", "--no-color"))
+
+
+def git_rename(root, name, staged=None):
+    """(new path, how) when git shows the path was renamed (staged, or in the commit that deleted it), else (None, None)."""
+    new = _renamed_to(name, staged if staged is not None else staged_renames(root))
     if new and os.path.exists(os.path.join(root, new)):
         return new, "renamed (staged)"
     out = conditions.git(root, "log", "-1", "--format=%h%x09%s", "--diff-filter=D", "--", name)
@@ -161,6 +164,14 @@ def closest_path(root, name):
         new = _renamed_to(name, _rename_pairs(shown))
         if new and os.path.exists(os.path.join(root, new)):
             return new, "renamed in {} \"{}\"".format(sha, subject[:80])
+    return None, None
+
+
+def closest_path(root, name):
+    """(new path, how) for a vanished path, or (None, None)."""
+    new, how = git_rename(root, name)
+    if new:
+        return new, how
     parent, base = os.path.split(name.rstrip("/"))
     try:
         entries = os.listdir(os.path.join(root, parent) if parent else root)
@@ -176,14 +187,15 @@ def _parts(name):
     return [p for p in re.split(r"[:_.-]", name) if p]
 
 
-def closest_name(name, names):
-    """The most similar script or target: one that is a part of the old name (test:unit -> test), or the reverse, first."""
+def closest_name(name, names, cutoff=0.5):
+    """The most similar script or target: one that is a part of the old name (test:unit -> test), or the reverse,
+    first; else the closest by spelling, at least `cutoff` similar."""
     names = [n for n in names or [] if n != name]
     parts = _parts(name)
     contained = [n for n in names if n in parts or name in _parts(n)]
     if contained:
         return sorted(contained, key=lambda n: (-difflib.SequenceMatcher(None, name, n).ratio(), n))[0]
-    m = difflib.get_close_matches(name, names, n=1, cutoff=0.5)
+    m = difflib.get_close_matches(name, names, n=1, cutoff=cutoff)
     return m[0] if m else None
 
 

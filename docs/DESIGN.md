@@ -65,7 +65,7 @@ Example: ``- Run tests with `uv run pytest`, not `pytest`. Why: dependencies liv
 
 | Hook | Does | Job |
 |---|---|---|
-| SessionStart (startup, resume, clear, compact) | Evaluates conditions and anchors (`lifecycle.sweep`, 1.5 s deadline, at most 30 rules): retires rules whose condition is met, flags stale ones with evidence, the closest match and a proposed update. Re-renders if our section's hash matches; if it doesn't, flags the change and leaves the section alone. Injects a short brief. What the person hasn't been told yet (retired, stale, overflow, long file) goes into a `systemMessage` for them and into the context, with the `update` command, once | 2, 5 |
+| SessionStart (startup, resume, clear, compact) | Evaluates conditions and anchors (`lifecycle.sweep`, 1.5 s deadline, at most 30 rules): retires rules whose condition is met, flags stale ones with evidence, the closest match and a proposed update. Checks human-written lines for a renamed path, script or target (`stale_lines`, 0.75 s), once per line. Re-renders if our section's hash matches; if it doesn't, flags the change and leaves the section alone. Injects a short brief. What the person hasn't been told yet (retired, stale, overflow, long file) goes into a `systemMessage` for them and into the context, with the `update` command, once | 2, 5 |
 | UserPromptSubmit | Hashes the prompt for the quote check (no text kept). Strong cues (the list in `nsit/cues.py`: always, never, from now on, we use, let's keep, until, remember, forget that, …; never a bare "don't") add one line pointing to the skill and flag the session for a sweep. Injects task rules whose keywords match (at most 5, under a heading naming `task-rules.md`), once per session per agent | 1, 3 |
 | PreToolUse Bash/Edit/Write | **Enforcement** (`enforce.py`). It checks kept rules with `enforce`, then human-written lines (below); a kept rule wins over a written one on the same call. Retired or stale rules, and rules whose `until` is met, are skipped. A rule broken before (count ≥ 1, across sessions) → **deny**, with the rule, its source and the instead. Otherwise the job 3 preflight goes first, and a preflighted action counts nothing. Otherwise it's a **first break**: count 1 and a reminder as context only, never `allow` | 6 |
 | PreToolUse Read | Marks matching path rules as seen: Claude Code loads them natively on a read | 3 |
@@ -129,6 +129,13 @@ The text must name the failed command, so a lesson can't carry an unrelated rule
 - A normal anchor that is gone, or a failure anchor that now exists, flags the rule stale: evidence, the closest match and a proposed update. Closest match: a staged rename, else the rename in the commit that deleted the path, else the most similar name in the same folder; for scripts and targets, the most similar name, where a part of the old name counts first (`test:unit` → `test`). The proposal swaps the anchor in the text (`npm run test` becomes `npm test`); a lesson whose failure anchor exists is proposed for retirement.
 - Stale rules never block or preflight. They are reported once at SessionStart with the proposal and the `update` command; Stop asks once more in that session if nobody settled them. Claude applies it with `update` (`{"id"}` takes the proposal, `{"id", "text"}` its own wording, which must not name what vanished, `{"id", "retire": true}` ends it). An anchor that comes back unflags the rule.
 - Bounded: one stat per path, package.json and the Makefile capped at 256 KB, one `listdir` of the anchor's own folder, read-only git with a 0.5 s timeout and `GIT_OPTIONAL_LOCKS=0`. Never a tree walk.
+
+**Lines people wrote** (`stale_lines.py`). At SessionStart, the human lines of `CLAUDE.md`, `.claude/CLAUDE.md` and `.claude/rules/*.md` are checked too (not our section, our `nsit-*.md` files, or a line placed by `replace-line`, which is a store rule).
+- **What counts:** a backticked span that looks like a path (a `/` or a file extension, no spaces or wildcards), a package.json script (`npm run x`, `npm test`, `pnpm|yarn|bun run x`; an unbackticked `… run x` too) or a Makefile target (`make x`), and that doesn't exist now.
+- **Flagged only with a strong closest match:** a git rename for a path (staged, or in the commit that deleted it), or for a script or target a name that is a part of the old one (`test:unit` → `test`) or spelled almost the same (ratio ≥ 0.8). No match: silent, because it may be a file still to be created. A script or target in a line that forbids something (never, don't, avoid, …) is left alone.
+- **Reported once per line hash** (`h-…`, the marker kept in the temp `health.json`, so nothing is created in the project), with evidence and a proposed line, to the person (`systemMessage`) and to Claude. An edited line is a new line.
+- **Applied with `replace-line`:** Claude asks the person; when they agree, it replaces that exact line with the proposed text, quoting their answer. The line then becomes a placed store rule, so the file gets no longer.
+- **Bounded:** at most 0.75 s, 4 git lookups (two read-only calls each) and 5 findings per SessionStart; package.json and the Makefile are read once.
 
 ## Redaction
 
@@ -206,8 +213,8 @@ PreToolUse has a 5-second timeout, because a hang there blocks the session; the 
 
 ## Graceful failure (health.py)
 
-- **Claude Code version:** tested on 2.1.336. A Claude Code that doesn't know a hook event skips that entry and loads the rest ("unknown hook event; entry ignored", checked in the 2.1.286 and 2.1.336 builds and by `claude plugin validate`), so there is no minimum version. Without `PostToolUseFailure`, failure lessons aren't recorded (E152).
-- **No git, or not a repo:** status shows `git: not available, git-based conditions stay active`, and the SessionStart brief says it once per project (E153).
+- **Claude Code version:** tested on 2.1.336. A Claude Code that doesn't know a hook event skips that entry and loads the rest ("unknown hook event; entry ignored", checked in the 2.1.286 and 2.1.336 builds and by `claude plugin validate`), so there is no minimum version. Without `PostToolUseFailure`, failure lessons aren't recorded (E157).
+- **No git, or not a repo:** status shows `git: not available, git-based conditions stay active`, and the SessionStart brief says it once per project (E158).
 - **`.claude/` can't be written:** the first failed write in a hook gives one `systemMessage` per project; the writer answers `rejected: …` without a traceback; status lists it as a problem (E154).
 - **Internal errors:** `hooks.run()` still exits 0, records only the exception's type in `health.json`, and the next SessionStart says once "never-say-it-twice hit N internal errors last session; run /never-say-it-twice-rp:status". `scripts/nsit.py` also exits 0 in hook mode when the package can't be imported (E155).
 
@@ -219,7 +226,7 @@ solution/
   hooks/hooks.json      every event → hooks/run.sh <Event>
   hooks/run.sh          POSIX sh wrapper
   scripts/nsit.py       CLI entry (version guard, then nsit.cli); not bin/, which Claude Code puts on PATH
-  nsit/                 cli, hooks, paths, root, store, redact, failures, allow, conditions, anchors, lifecycle, clean
+  nsit/                 cli, hooks, paths, root, store, redact, failures, allow, conditions, anchors, lifecycle, stale_lines, clean
   skills/remember/      (job 1)
 tests/                  repo root, python3 -m unittest discover -s tests
 ```

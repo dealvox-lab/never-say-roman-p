@@ -25,6 +25,8 @@ fix candidates, Stop asks to settle them, SessionStart expires old ones.
 Job 2 (know when a rule stops applying), in lifecycle.py: SessionStart retires rules whose condition is
 met and flags stale ones, tells the person once (systemMessage) and gives Claude the proposals; the
 allow hook lets `update` through only for a stale rule; Stop asks once to settle unsettled proposals.
+Human-written lines (stale_lines.py): SessionStart flags a line naming a path, script or target that was renamed,
+once per line hash, with a proposed line that Claude applies with replace-line once the person agrees.
 Job 5 (keep the instructions clean): `replace-line` goes through the quote guard like add.
 Still a no-op: SubagentStart.
 
@@ -38,7 +40,8 @@ import signal
 import sys
 import time
 
-from . import allow, conditions, cues, enforce, globs, health, lessons, lifecycle, match, render, session, trace
+from . import (allow, conditions, cues, enforce, globs, health, lessons, lifecycle, match, render, session,
+               stale_lines, trace)
 from .root import project_root
 from .store import Store
 
@@ -123,6 +126,7 @@ def session_start(data):
         report = render.render(store, root, allow_create=False)
         flagged, notes = report["flagged"], report["notes"]
         notices = lifecycle.take_notices(store)
+    stale_lines_found = stale_lines.take_notices(root)
     lines = ["never-say-it-twice (project memory): " + brief(store) + "."]
     if health.git_ok(root):
         health.clear_told(root, "git")
@@ -143,6 +147,10 @@ def session_start(data):
             state = session.load(sid)
             state["stale_reported"] = sorted(set(state.get("stale_reported") or []) | set(stale_ids))
             session.save(sid, state)
+    if stale_lines_found:
+        lines.append("never-say-it-twice checked the lines people wrote in the instruction files against the project:")
+        lines += ["- " + stale_lines.message(f) for f in stale_lines_found]
+        lines.append(stale_lines.APPLY_HELP)
     lines.append("When the person states or confirms a lasting rule or decision for this project, or says to "
                  "forget one, use the remember skill. Writer commands (run exactly as shown, one JSON object "
                  "between the EOF lines):")
@@ -154,7 +162,7 @@ def session_start(data):
     if status_tpl:
         lines.append("Status (read-only, for " + health.STATUS_COMMAND + "): " + status_tpl)
     out = _context("SessionStart", "\n".join(lines))
-    told = [m for _, _, m in notices] + notes
+    told = [m for _, _, m in notices] + notes + [stale_lines.message(f) for f in stale_lines_found]
     messages = ["never-say-it-twice: " + " ".join(told)] if told else []
     errors = health.take_error_report(root)
     if errors:

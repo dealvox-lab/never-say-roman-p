@@ -15,7 +15,7 @@ import os
 import platform
 import sys
 
-from . import __version__, allow, clean, health, hooks, lessons, lifecycle, paths, render, rules
+from . import __version__, allow, clean, health, hooks, lessons, lifecycle, paths, render, rules, stale_lines
 from .root import project_root
 from .store import LockTimeout, Store
 
@@ -111,7 +111,11 @@ def print_check(out=sys.stdout):
     for r in store.read().get("rules", []):
         if isinstance(r, dict) and r.get("status") == "active" and isinstance(r.get("stale"), dict):
             out.write("out of date: {}: {} ({})\n".format(r["id"], r.get("text", ""), r["stale"].get("evidence", "")))
-    if not (res["retired"] or res["stale"]):
+    lines = stale_lines.check(root, deadline=10)
+    for f in lines:
+        out.write("would flag line {}:{} out of date: {} ({}); proposed: {}\n".format(
+            f["file"], f["line"], f["old"], f["evidence"], f["proposal"]))
+    if not (res["retired"] or res["stale"] or lines):
         out.write("nothing to retire or flag\n")
     return 0
 
