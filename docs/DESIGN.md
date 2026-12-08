@@ -32,7 +32,7 @@ Pick the first that exists:
 
 | File | Holds |
 |---|---|
-| `rules.json` | Source of truth. Each rule has: `id`, `text`, `why`, `source {who, when, quote}`, `scope {kind, paths | task, keywords, commands}`, `until`, `anchors`, `enforce {tool, pattern or glob, instead, example}`, `status` (active, retired, replaced), `breaks`, `replaced {by}`, `created_at_commit`, `stale {evidence, anchor, closest, proposal}`, `placed {file, line_id}` (a rule put in place of a file line by `replace-line`) |
+| `rules.json` | Source of truth. Each rule has: `id`, `text`, `why` (with `why_inferred` when Claude read it from the context), `source {who, when, quote}`, `scope {kind, paths | task, keywords, commands}`, `until`, `anchors`, `enforce {tool, pattern or glob, instead, example}`, `status` (active, retired, replaced), `breaks`, `replaced {by}`, `created_at_commit`, `stale {evidence, anchor, closest, proposal}`, `placed {file, line_id}` (a rule put in place of a file line by `replace-line`) |
 | `history.jsonl` | Append-only events: added, replaced, retired, flagged stale, broken, blocked, line replaced |
 | `pending.json` | Failure lessons: the command (scrubbed), exit code and error type, the sessions it was seen in, and up to 3 fix candidates (the successful commands that ran next). Never the error output. A lesson lives through its own session and the next one |
 | `breaks.json` | Break counts: rule ids (`r-…` for kept rules, `h-…` for human-written lines) and numbers only, no text |
@@ -54,8 +54,10 @@ Rendered from `rules.json`, with a stored hash of each render:
 ## Line format
 
 ```
-- <rule>. Why: <reason>. (<who>, <date>)[ Until: <condition>.][ When: <task>.]
+- <rule>. Why[ (inferred)]: <reason>. (<who>, <date>)[ Until: <condition>.][ When: <task>.]
 ```
+
+**Why.** The `remember` skill takes the reason from the person's words. When they gave none but it is clearly there in their words or the immediate context, Claude writes it with `"why_inferred": true`, rendered as `Why (inferred): …`. When nothing is there, Claude asks one short question, only in an interactive session, and stores the answer as a plain `Why:`. `Why: not stated.` is the last resort, never an invented reason.
 
 `Until:` appears only when a condition is set. `When:` appears only for task rules, so only in `task-rules.md`. The full quote stays in the store.
 

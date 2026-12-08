@@ -65,6 +65,12 @@ class ReplaceLineTest(Base):
         self.assertEqual(ev[-1]["event"], "line_replaced")
         self.assertNotIn("yarn for installs", json.dumps(ev), "the old text isn't kept")
 
+    def test_e163_replace_line_keeps_an_inferred_why(self):
+        self.write(self.HUMAN)
+        ok, msg = self.replace(file="CLAUDE.md", line=5, old="- Use yarn for installs.", why_inferred=True)
+        self.assertTrue(ok, msg)
+        self.assertIn(b"- Use pnpm for installs. Why (inferred): the team moved", self.read())
+
     def test_e59_the_placed_line_is_scrubbed_like_the_store(self):
         self.write(self.HUMAN)
         ok, msg = self.replace(file="CLAUDE.md", line=5, old="- Use yarn for installs.",

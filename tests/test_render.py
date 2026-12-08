@@ -127,6 +127,19 @@ class OtherScopesTest(RenderBase):
         self.assertIn("- Write a down migration too. Why: because. (Dana, ", text)
         self.assertIn("When: writing migrations.", text)
 
+    def test_e163_inferred_why_is_labelled(self):
+        self.add(dict(rule("Use uv, not pip"), why="pip kept breaking the lockfile", why_inferred=True),
+                 dict(rule("Keep money in cents"), why="floats lost a cent"),
+                 dict(rule("Use pathlib"), why="", why_inferred=True))
+        text = self.read().decode()
+        self.assertIn("- Use uv, not pip. Why (inferred): pip kept breaking the lockfile. (Dana, ", text)
+        self.assertIn("- Keep money in cents. Why: floats lost a cent. (Dana, ", text)
+        self.assertIn("- Use pathlib. Why: not stated. (Dana, ", text, "no reason: never marked inferred")
+        kept = {r["text"]: r for r in self.store.read()["rules"]}
+        self.assertTrue(kept["Use uv, not pip"]["why_inferred"])
+        self.assertNotIn("why_inferred", kept["Use pathlib"])
+        self.assertNotIn("why_inferred", kept["Keep money in cents"])
+
     def test_e10_empty_store_creates_nothing(self):
         report = render.render(self.store, self.root)
         self.assertEqual(report, {"written": [], "flagged": [], "notes": []})

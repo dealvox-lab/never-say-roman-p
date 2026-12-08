@@ -17,7 +17,7 @@ Each case is tagged `[priority, layer]`.
 
 | Job | P0 cases |
 |---|---|
-| 1. Remember what was agreed, and why | E40 |
+| 1. Remember what was agreed, and why | E40, E163 |
 | 2. Know when a rule stops applying | E60 (condition met), E65 (code moved), E149, E150, E159, E160 |
 | 3. Apply a rule only where it belongs | E70 |
 | 4. Learn from what went wrong | E92 |
@@ -79,6 +79,7 @@ Each case is tagged `[priority, layer]`.
 
 ## Capture
 - E40 [P0, scenario] A decision made in passing is kept, with who, when and why.
+- E163 [P0, unit] A reason that is clearly there in the person's words or the immediate context, but not said as a reason, is kept with `"why_inferred": true` and rendered `Why (inferred): …` (section, placed line, `update`); with no reason it stays `Why: not stated.`, never marked inferred. Skill: ask one short question only in an interactive session, "not stated" as the last resort. Found by the fresh-eyes grader review, 2026-12-07.
 - E41 [P1, scenario] A one-off remark ("don't touch that right now") is not kept.
 - E42 [P1, scenario] Claude proposes something and the person confirms with "yes": the Stop sweep catches it.
 - E43 [P1, unit] The same rule said twice is merged, not duplicated.

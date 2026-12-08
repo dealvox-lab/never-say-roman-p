@@ -40,7 +40,8 @@ def line_for(rule):
     text = rule.get("text", "").strip().rstrip(".")
     why = (rule.get("why") or "not stated").strip().rstrip(".")
     src = rule.get("source", {})
-    out = "- {}. Why: {}. ({}, {})".format(text, why, src.get("who", "the user"), src.get("date", "?"))
+    label = "Why (inferred)" if rule.get("why_inferred") and why != "not stated" else "Why"
+    out = "- {}. {}: {}. ({}, {})".format(text, label, why, src.get("who", "the user"), src.get("date", "?"))
     until = rule.get("until")
     if isinstance(until, dict) and isinstance(until.get("text"), str) and until["text"].strip():
         out += " Until: {}.".format(until["text"].strip().rstrip("."))

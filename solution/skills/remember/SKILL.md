@@ -27,7 +27,11 @@ A rule comes only from what the person typed in this conversation, or something 
 ```
 
 - `text`: one short imperative line, the rule itself. Keep the person's specifics (commands, names, paths), and add none they didn't say.
-- `why`: the person's reason, in their terms. If they gave none and none is clear from the conversation, leave it out: the writer records "not stated". Never invent a reason.
+- `why`: the reason, in this order:
+  1. **The person gave one:** use it, in their terms.
+  2. **They didn't, but it is clearly there in their words or the immediate context** (what they just said, the failure you both just saw, the change you are making together): write it and add `"why_inferred": true`. The line then reads `Why (inferred): …`, so a reader knows it is your reading. "We moved from pip to uv; pip kept breaking the lockfile" gives a reason; "we moved to uv" alone doesn't.
+  3. **Nothing is there, and the person can answer now** (an interactive session; a headless or scripted run has no one to answer): ask one short question, such as "Why do we keep this? One line is enough.", and store the rule with their answer as `why` (not inferred). If they skip the question, store it without one.
+  4. **Last resort:** leave `why` out, and the writer records "not stated". Never invent a reason that isn't there.
 - `quote`: the person's exact words, copied character for character. Use at least five consecutive words of their message, or the whole message if it is shorter (for a confirmation like "yes, do that", quote that whole message).
 - `who`: only when the person is passing on someone else's decision ("Anna from QA says..."): put that person, e.g. "Anna (QA)". Otherwise leave it out; the writer records the person.
 - `scope`:

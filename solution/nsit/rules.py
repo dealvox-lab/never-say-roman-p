@@ -161,8 +161,10 @@ def prepare(data, root, source, anchors=None):
     until, err = conditions.parse_until(data.get("until"), root)
     if err:
         return None, "rejected: " + err
-    rule = {"text": text, "why": _str(data.get("why")) or NOT_STATED, "scope": scope, "status": "active",
-            "source": source}
+    why = _str(data.get("why"))
+    rule = {"text": text, "why": why or NOT_STATED, "scope": scope, "status": "active", "source": source}
+    if why and data.get("why_inferred") is True:  # Claude's reading of the context, not the person's words
+        rule["why_inferred"] = True
     if spec:
         rule["enforce"] = spec
     if until:

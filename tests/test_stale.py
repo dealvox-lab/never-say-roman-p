@@ -215,6 +215,19 @@ class UpdateTest(StaleTest.__base__):
         self.assertIn("flagged_stale", events)
         self.assertIn("updated", events)
 
+    def test_e163_update_keeps_or_resets_the_inferred_mark(self):
+        self.store.update(lambda d: [r.update(why="it is faster", why_inferred=True) for r in d["rules"]] and d)
+        lifecycle.sweep(self.store, self.root)
+        ok, msg = lifecycle.update(self.store, self.root, {"id": self.rid})
+        self.assertTrue(ok, msg)
+        self.assertTrue(self.rule(self.rid)["why_inferred"], "same why: still inferred")
+        pkg(self.root, {"unit": "jest"})
+        lifecycle.sweep(self.store, self.root)
+        ok, msg = lifecycle.update(self.store, self.root, {"id": self.rid, "why": "Dana said the suite is faster",
+                                                           "text": "Run the unit suite with `npm run unit`"})
+        self.assertTrue(ok, msg)
+        self.assertNotIn("why_inferred", self.rule(self.rid), "a new why given without the mark")
+
     def test_retire(self):
         lifecycle.sweep(self.store, self.root)
         ok, msg = lifecycle.update(self.store, self.root, {"id": self.rid, "retire": True})

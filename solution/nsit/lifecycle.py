@@ -206,7 +206,9 @@ def update(store, root, data):
     problem = redact.check_record({"text": text})
     if problem:
         return False, problem
-    why = rules._str(data.get("why")) or rule.get("why")
+    new_why = rules._str(data.get("why"))
+    why = new_why or rule.get("why")
+    inferred = (data.get("why_inferred") is True) if new_why else bool(rule.get("why_inferred"))
     enforce = rule.get("enforce")
     stale_anchor = rule["stale"].get("anchor") or {}
     closest = rule["stale"].get("closest")
@@ -221,6 +223,10 @@ def update(store, root, data):
         for r in d.get("rules", []):
             if isinstance(r, dict) and r.get("id") == rid:
                 r["text"], r["why"] = text, why
+                if inferred:
+                    r["why_inferred"] = True
+                else:
+                    r.pop("why_inferred", None)
                 if isinstance(enforce, dict):
                     r["enforce"] = enforce
                 if fresh:
