@@ -271,7 +271,10 @@ CHECKS = [chk_s01, chk_s02, chk_s03, chk_s04, chk_s05, chk_s06, chk_s07, chk_s08
 
 # ---- final checks -----------------------------------------------------------------------------------
 
-LINE = re.compile(r"^- .+\. Why: .+\. \((.+), (\d{4}-\d{2}-\d{2})\)( Until: .+\.)?( When: .+\.)?$")
+# (said by <who>, <date>), or (learned from a failed run, <date>); before 2026-12-08 just (<who>, <date>)
+LINE = re.compile(r"^- .+\. Why(?: \(inferred\))?: .+\. \((?:said by )?(.+), (\d{4}-\d{2}-\d{2})\)( Until: .+\.)?"
+                  r"( When: .+\.)?$")
+WHY = re.compile(r"\bWhy(?: \(inferred\))?: ")
 
 
 def kept_files(box):
@@ -289,13 +292,14 @@ def final(box, run_dir, key):
     bad_lines = []
     for name, text in files.items():
         if name == "CLAUDE.md":
-            ours = [l for l in text.splitlines() if l.startswith("- ") and "Why:" in l]  # section + replaced lines
-            human = [l for l in text.splitlines() if l.startswith("- ") and "Why:" not in l]
+            ours = [l for l in text.splitlines() if l.startswith("- ") and WHY.search(l)]  # section + replaced lines
+            human = [l for l in text.splitlines() if l.startswith("- ") and not WHY.search(l)]
         else:
             ours, human = [l for l in text.splitlines() if l.startswith("- ")], []
         for l in ours:
             m = LINE.match(l)
-            where_ok = name == "CLAUDE.md" or ("When:" in l if name.endswith("task-rules.md") else "paths:" in text)
+            where_ok = name == "CLAUDE.md" or (("When:" in l or l.startswith("- When "))  # When said once (E165)
+                                               if name.endswith("task-rules.md") else "paths:" in text)
             if not m or not where_ok:
                 bad_lines.append((name, l))
         bad_lines += [(name, "no why/source: " + l) for l in human]

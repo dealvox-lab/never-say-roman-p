@@ -55,7 +55,7 @@ class ReplaceLineTest(Base):
             if i != 4:
                 self.assertEqual(a, b)
         self.assertRegex(out[4].decode(), r"^- Use pnpm for installs\. Why: the team moved to pnpm; the yarn "
-                                          r"lockfile is gone\. \(Dana, \d{4}-\d{2}-\d{2}\)$")
+                                          r"lockfile is gone\. \(said by Dana, \d{4}-\d{2}-\d{2}\)$")
         r = self.store.read()["rules"][0]
         self.assertEqual(r["placed"]["file"], "CLAUDE.md")
         render.render(self.store, self.root)
@@ -181,7 +181,7 @@ class ReplaceLineTest(Base):
         lifecycle.sweep(self.store, self.root)
         ok, msg = lifecycle.update(self.store, self.root, {"id": rid})
         self.assertTrue(ok, msg)
-        self.assertRegex(self.read().decode(), r"^# X\n- Run unit tests with `npm test`\. Why: fast\. \(Dana, [\d-]+\)\n$")
+        self.assertRegex(self.read().decode(), r"^# X\n- Run unit tests with `npm test`\. Why: fast\. \(said by Dana, [\d-]+\)\n$")
         lifecycle.sweep(self.store, self.root)
         self.store.update(lambda d: [r.update(stale={"evidence": "e"}) for r in d["rules"]] and d)
         ok, msg = lifecycle.update(self.store, self.root, {"id": rid, "retire": True})

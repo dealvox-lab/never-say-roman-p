@@ -45,6 +45,6 @@ Full design: `docs/DESIGN.md`. Test matrix: `docs/EDGE-CASES.md`; add a line the
 - Portable: zero setup, create nothing until there's something to keep, touch only our section and the exact lines we replace, read-only git, kill switch `NSIT_DISABLE=1`.
 - Runtime: Python 3.8+ command hooks through `hooks/run.sh`; write path: Bash `nsit.py` plus an exact-shape allow hook (see `docs/DESIGN.md`, Allow hook). Tests: `python3 -m unittest discover -s tests`.
 
-Rule line format: ``- <rule>. Why: <reason>. (<who>, <date>)``, or ``Why (inferred): <reason>.`` when Claude read the reason from the context rather than the person saying it; plus ` Until: <condition>.` only when set (a checked condition, or text only when code can't check it) and ` When: <task>.` for task rules (in `task-rules.md` only, said once: no leading "When …," repeating it).
+Rule line format: ``- <rule>. Why: <reason>. (said by <who>, <date>)``, with ``(learned from a failed run, <date>)`` for lessons (human lines are cited as ``written in <file>``), or ``Why (inferred): <reason>.`` when Claude read the reason from the context rather than the person saying it; plus ` Until: <condition>.` only when set (a checked condition, or text only when code can't check it) and ` When: <task>.` for task rules (in `task-rules.md` only, said once: no leading "When …," repeating it).
 
 Edge-case priorities: P0 must pass before a job counts as done, P1 before hand-in, P2 nice to have. Every job has at least one P0 case; keep the table at the top of `docs/EDGE-CASES.md` true.

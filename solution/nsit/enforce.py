@@ -172,7 +172,7 @@ def _view(hit):
     if "text" in hit and "file" in hit:
         return hit["id"], hit["text"], "written in {} (line {})".format(hit["file"], hit.get("line")), hit.get("instead")
     src = hit.get("source", {})
-    return (hit["id"], render.line_for(hit), "{}, {}".format(src.get("who", "the user"), src.get("date", "?")),
+    return (hit["id"], render.line_for(hit), render.source_text(src),
             (hit.get("enforce") or {}).get("instead"))
 
 

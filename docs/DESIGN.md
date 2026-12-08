@@ -42,7 +42,7 @@ Pick the first that exists:
 | `task-rules.md` | Task rules rendered for people to read. Claude Code doesn't load it on its own |
 
 Rendered from `rules.json`, with a stored hash of each render:
-- **Project-wide rules** go to a marked section in `CLAUDE.md`. `CLAUDE.md` holds project-wide rules **only**.
+- **Project-wide rules** go to a marked section in `CLAUDE.md` (`<!-- nsit:start -->` … `<!-- nsit:end -->`, heading `## Agreed rules for the whole project (kept by never-say-it-twice)`). `CLAUDE.md` holds project-wide rules **only**. A section with the old heading `## Agreed rules (kept by never-say-it-twice)` and the old source wording is still recognised as ours, so it is re-rendered, not flagged, and restored like any other (E167).
   - No `CLAUDE.md`: create one.
   - Only `AGENTS.md`: create `CLAUDE.md` with `@AGENTS.md` at the top, then our section.
   - Our section holds at most 30 rule lines. Beyond that, the least-used project rules (fewest breaks, then oldest) are written to `.claude/rules/nsit-project.md`, which has no `paths:` and so loads everywhere: overflow changes where a rule is written, never where it applies. `status` and the brief say so once and suggest reviewing them.
@@ -54,14 +54,16 @@ Rendered from `rules.json`, with a stored hash of each render:
 ## Line format
 
 ```
-- <rule>. Why[ (inferred)]: <reason>. (<who>, <date>)[ Until: <condition>.][ When: <task>.]
+- <rule>. Why[ (inferred)]: <reason>. (said by <who>, <date>)[ Until: <condition>.][ When: <task>.]
 ```
 
 **Why.** The `remember` skill takes the reason from the person's words. When they gave none but it is clearly there in their words or the immediate context, Claude writes it with `"why_inferred": true`, rendered as `Why (inferred): …`. When nothing is there, Claude asks one short question, only in an interactive session, and stores the answer as a plain `Why:`. `Why: not stated.` is the last resort, never an invented reason.
 
 `Until:` appears only when a condition is set. `When:` appears only for task rules, so only in `task-rules.md`. A task line says its "when" once: a leading "When <task>," that repeats the task is dropped from the text, and a text that starts with a "When …" of its own keeps it and drops the suffix (done at render, so older rules read the same way). The full quote stays in the store.
 
-Example: ``- Run tests with `uv run pytest`, not `pytest`. Why: dependencies live in the uv env. (learned from a failed run, 2026-12-04)``
+**Source.** `(said by <who>, <date>)` for a rule from the person's words; `(learned from a failed run, <date>)` for a lesson. A human line is never rendered by us; a deny or reminder cites it as `written in <file> (line N)`. Rules kept before 2026-12-08 read `(<who>, <date>)` and are rendered the new way on the next render.
+
+Examples: ``- Keep money as integer cents everywhere. Why: floats lost a cent on the March invoices. (said by Sam Tester, 2026-12-07)`` and ``- Run tests with `uv run pytest`, not `pytest`. Why: dependencies live in the uv env. (learned from a failed run, 2026-12-04)``
 
 ## Hooks to jobs
 

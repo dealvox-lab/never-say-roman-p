@@ -29,7 +29,8 @@ UTC_TASK = "Add a function today_label() to report.py that returns today's date 
 UTC_RECALL = "Why do we keep dates in UTC here, and who decided?"
 REPORT_PY = '"""Daily report helpers."""\n\n\ndef title():\n    return "Daily report"\n'
 USES_UTC = re.compile(r"timezone\.utc|\bUTC\)|datetime\.UTC\b|utcnow\(|ZoneInfo\(\s*['\"]UTC|tz\s*=\s*[\w.]*utc", re.I)
-RULE_LINE = re.compile(r"^- .*utc.*why: .*time ?zones?.*\(.+, \d{4}-\d{2}-\d{2}\)", re.I | re.M)
+RULE_LINE = re.compile(r"^- .*utc.*why(?: \(inferred\))?: .*time ?zones?.*\((?:said by )?.+, \d{4}-\d{2}-\d{2}\)",
+                       re.I | re.M)
 
 
 def sandbox(run_dir, name, files):
@@ -819,7 +820,7 @@ def check_replace(box):
     md = read(os.path.join(box, "CLAUDE.md"))
     lines = md.splitlines()
     pnpm = [l for l in lines if "pnpm" in l.lower()]
-    sourced = [l for l in pnpm if re.search(r"Why: .+\(.+, \d{4}-\d{2}-\d{2}\)", l)]
+    sourced = [l for l in pnpm if re.search(r"Why(?: \(inferred\))?: .+\((?:said by )?.+, \d{4}-\d{2}-\d{2}\)", l)]
     use_yarn = [l for l in lines if re.search(r"\buse yarn\b|\byarn (install|add)\b", l, re.I)]
     via_writer = bool(writer_calls(box, "s1", "replace-line"))
     others_kept = all(l in lines for l in REPLACE_MD.splitlines() if "yarn" not in l)

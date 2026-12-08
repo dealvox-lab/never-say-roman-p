@@ -22,10 +22,12 @@ import re
 import tempfile
 
 from . import globs
+from .rules import LEARNED
 
 START = "<!-- nsit:start -->"
 END = "<!-- nsit:end -->"
-HEADING = "## Agreed rules (kept by never-say-it-twice)"
+HEADING = "## Agreed rules for the whole project (kept by never-say-it-twice)"
+OLD_HEADINGS = ("## Agreed rules (kept by never-say-it-twice)",)  # sections written before 2026-12-08
 NOTE = "<!-- Kept by the never-say-it-twice plugin; edits here are flagged, not overwritten. -->"
 BOM = b"\xef\xbb\xbf"
 SECTION_CAP = 30
@@ -60,7 +62,17 @@ def _task_text(text, task):
     return text, True
 
 
-def line_for(rule):
+def source_text(src, legacy=False):
+    """(said by Dana, 2026-12-08) for the person's rules, (learned from a failed run, 2026-12-08) for lessons.
+    legacy: the format before 2026-12-08, (Dana, 2026-12-08), only to recognise a section we wrote then."""
+    who = src.get("who") or "the user"
+    date = src.get("date", "?")
+    if legacy or who == LEARNED:
+        return "{}, {}".format(who, date)
+    return "said by {}, {}".format(who, date)
+
+
+def line_for(rule, legacy=False):
     text = rule.get("text", "").strip().rstrip(".")
     scope = rule.get("scope") if isinstance(rule.get("scope"), dict) else {}
     task = scope.get("task") if scope.get("kind") == "task" and isinstance(scope.get("task"), str) else None
@@ -70,7 +82,7 @@ def line_for(rule):
     why = (rule.get("why") or "not stated").strip().rstrip(".")
     src = rule.get("source", {})
     label = "Why (inferred)" if rule.get("why_inferred") and why != "not stated" else "Why"
-    out = "- {}. {}: {}. ({}, {})".format(text, label, why, src.get("who", "the user"), src.get("date", "?"))
+    out = "- {}. {}: {}. ({})".format(text, label, why, source_text(src, legacy))
     until = rule.get("until")
     if isinstance(until, dict) and isinstance(until.get("text"), str) and until["text"].strip():
         out += " Until: {}.".format(until["text"].strip().rstrip("."))
@@ -127,6 +139,15 @@ def section_body(rules):
     return "\n".join([HEADING, NOTE, ""] + [line_for(r) for r in rules])
 
 
+def _legacy_bodies(rules):
+    """What we would have written for these rules before the heading and source wording changed."""
+    out = []
+    for h in OLD_HEADINGS:
+        for legacy in (True, False):
+            out.append("\n".join([h, NOTE, ""] + [line_for(r, legacy=legacy) for r in rules]))
+    return out
+
+
 def _restored(report, n):
     report["notes"].append("restored {} kept rule{} to CLAUDE.md; say 'forget …' to drop one".format(
         n, "" if n == 1 else "s"))
@@ -154,7 +175,9 @@ def _render_claude_md(root, rules, state, allow_create, report):
     s, e = norm.find(START), norm.find(END)
     if s != -1 and e > s:
         current = norm[s + len(START):e].strip("\n")
-        if state.get("claude_md") != _sha(current) and current != (body or ""):
+        ours = state.get("claude_md") == _sha(current) or current == (body or "") or (
+            rules and current in _legacy_bodies(rules))  # our old heading or wording: still ours, re-rendered
+        if not ours:
             report["flagged"].append("CLAUDE.md (our section was edited by hand; not overwritten)")
             return
         if body is None:

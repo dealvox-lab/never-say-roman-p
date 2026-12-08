@@ -181,6 +181,7 @@ class BreakTest(BreakHookBase):
         from nsit.rules import today
         self.assertIn("Source: ", reason)
         self.assertIn(today() + ".", reason, "the source: who and when")
+        self.assertIn("Source: said by ", reason)
         self.assertIn("Instead: make test", reason)
         self.assertEqual(self.counts(), {rid: 2})
         self.assertIn("enforce_deny", self.kinds())

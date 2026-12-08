@@ -6,12 +6,24 @@ A Claude Code plugin that gives Claude a project memory. It keeps what you agree
 
 | Job | What it does | A real line from our runs |
 |---|---|---|
-| Remember what was agreed, and why | Keeps a decision said in passing, with who, when and why. | `- Keep money as integer cents everywhere; never use floats for amounts. Why: floats lost a cent on the March invoices. (Sam Tester, 2026-12-07)` |
+| Remember what was agreed, and why | Keeps a decision said in passing, with who, when and why. | `- Keep money as integer cents everywhere; never use floats for amounts. Why: floats lost a cent on the March invoices. (said by Sam Tester, 2026-12-07)` |
 | Know when a rule stops applying | Ends a rule when its branch is merged, a date passes, or you say so. Flags a line that names a renamed script or file, with a fix to accept. | `package.json has no test:unit script; closest: test` → `- Run unit tests with npm test. …` |
 | Apply a rule only where it belongs | Path rules load only in their folder; task rules show only for that kind of work. | `.claude/rules/nsit-db-migrations.md`: `- Never edit an existing migration in db/migrations; always add a new one. Why: prod has already run them.` |
-| Learn from what went wrong | A failed command that a later one fixed becomes a rule. | `Use make check to run the tests, not make test` (learned from a failed run) |
-| Keep the instructions clean | Replaces the old line on the same topic, yours included; no duplicates, no growth. | `- Use yarn for installs.` → `- Use pnpm for installs, not yarn. Why: the project moved to pnpm and the yarn lockfile is gone.` |
+| Learn from what went wrong | A failed command that a later one fixed becomes a rule. | `- Use make check to run the tests, not make test. Why: … (learned from a failed run, 2026-12-07)` |
+| Keep the instructions clean | Replaces the old line on the same topic, yours included; no duplicates, no growth. | `- Use yarn for installs.` → `- Use pnpm for installs, not yarn. Why: the project moved to pnpm and the yarn lockfile is gone. (said by Sam Tester, 2026-12-07)` |
 | Stop a rule being broken again | First break: a reminder. Second: blocked, with the rule, its source and the instead. Rules you wrote count too. | `never-say-it-twice: blocked. … Source: written in CLAUDE.md … Instead: make test.` (hook output, unit test) |
+
+## Extensions
+
+- **Health command:** `/never-say-it-twice-rp:status` shows what's kept, git, errors and problems, read-only and with no prompt ([E156](docs/EDGE-CASES.md), [install](scenarios/results/2026-12-07-install.md)).
+- **Staleness for lines people wrote:** a line in your `CLAUDE.md` naming a renamed script or file is flagged with a fix to accept ([E159–E161](docs/EDGE-CASES.md), [stale-human](scenarios/results/2026-12-08-stale-human.md)).
+- **Quote guard against prompt injection:** a rule is stored only with the person's own words from this session, never from a README or tool output ([E49](docs/EDGE-CASES.md), [job 1](scenarios/results/2026-12-04-job1.md)).
+- **Failures hidden in compound commands:** `cat Makefile && make test` still teaches the lesson about `make test` ([E98](docs/EDGE-CASES.md), [jobs 4–6](scenarios/results/2026-12-07-jobs4-6.md)).
+- **Why (inferred):** a reason clearly in the context is kept and marked as Claude's reading ([E163](docs/EDGE-CASES.md)).
+- **Text-only Until:** "until PR 42 lands" is kept, shown, and asked about each session, never dropped ([E164](docs/EDGE-CASES.md)).
+- **Section restore after `git checkout`:** the rules section comes back at the next session start, with one notice ([E107](docs/EDGE-CASES.md), [long project](scenarios/results/2026-12-07-long-project.md)).
+- **Graceful failure notices:** missing python3, an unwritable `.claude/` and internal errors are each said once, and never break a session ([E07, E08, E154, E155](docs/EDGE-CASES.md)).
+- **Secret scrubbing of every write:** values are dropped, never masked, on every file the plugin writes ([E50–E59](docs/EDGE-CASES.md), [long project](scenarios/results/2026-12-07-long-project.md)).
 
 ## Install
 
@@ -40,8 +52,8 @@ Nothing is created until there is a rule to keep. Committing the project files i
 
 | Where | What | Example |
 |---|---|---|
-| `CLAUDE.md` | Project-wide rules, in a marked section only (created if missing). | `<!-- nsit:start -->` … `- Keep money as integer cents…` … `<!-- nsit:end -->` |
-| `CLAUDE.md`, `.claude/rules/*.md` | A line you wrote, replaced in place when a new rule supersedes it. | `- Use pnpm for installs, not yarn. Why: …` |
+| `CLAUDE.md` | Project-wide rules, in a marked section only (created if missing). | `<!-- nsit:start -->`, `## Agreed rules for the whole project (kept by never-say-it-twice)`, the rule lines, `<!-- nsit:end -->` |
+| `CLAUDE.md`, `.claude/rules/*.md` | A line you wrote, replaced in place when a new rule supersedes it. | `- Use pnpm for installs, not yarn. Why: … (said by Sam Tester, 2026-12-07)` |
 | `.claude/rules/nsit-<path>.md` | Path rules with `paths:`; `nsit-project.md` takes project rules over the 30-line cap. | `nsit-db-migrations.md` |
 | `.claude/nsit/task-rules.md` | Task rules, for people to read. | `- Bump VERSION and add a line to CHANGELOG.md. Why: … When: cutting a release.` |
 | `.claude/nsit/rules.json` | The source of truth, including the person's words (scrubbed). | `{"text": "Never edit an existing migration…", "scope": {"kind": "paths", …}}` |

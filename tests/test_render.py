@@ -42,7 +42,7 @@ class ClaudeMdTest(RenderBase):
         self.add(rule("Keep all dates in UTC"))
         out = self.read()
         self.assertTrue(out.startswith(human))
-        self.assertIn(b"- Keep all dates in UTC. Why: because. (Dana, ", out)
+        self.assertIn(b"- Keep all dates in UTC. Why: because. (said by Dana, ", out)
         before = out
         render.render(self.store, self.root)
         self.assertEqual(self.read(), before, "a second render changes nothing")
@@ -97,6 +97,66 @@ class ClaudeMdTest(RenderBase):
         self.assertEqual(self.read(), b"# Project\n")
         self.assertEqual(report["notes"], [])
 
+    def _old_format(self):
+        """Rewrite our section the way it was rendered before 2026-12-08: old heading, (Dana, date)."""
+        text = self.read().decode()
+        new = text.replace(render.HEADING, render.OLD_HEADINGS[0]).replace("(said by Dana, ", "(Dana, ")
+        self.assertNotEqual(new, text)
+        with open(self.md, "w") as f:
+            f.write(new)
+
+    def test_e167_old_heading_and_wording_are_re_rendered(self):
+        with open(self.md, "w") as f:
+            f.write("# Project\n")
+        self.add(rule("Keep all dates in UTC"))
+        self._old_format()
+        report = render.render(self.store, self.root, allow_create=False)
+        self.assertEqual(report["flagged"], [])
+        out = self.read().decode()
+        self.assertIn(render.HEADING, out)
+        self.assertNotIn(render.OLD_HEADINGS[0], out)
+        self.assertIn("(said by Dana, ", out)
+        self.assertTrue(out.startswith("# Project\n"))
+
+    def test_e167_old_section_is_ours_even_without_render_json(self):
+        with open(self.md, "w") as f:
+            f.write("# Project\n")
+        self.add(rule("Keep all dates in UTC"))
+        self._old_format()
+        os.unlink(os.path.join(self.store.dir, "render.json"))
+        report = render.render(self.store, self.root, allow_create=False)
+        self.assertEqual(report["flagged"], [], "the old heading and wording are recognised as ours")
+        self.assertIn(render.HEADING, self.read().decode())
+
+    def test_e167_old_section_edited_by_hand_is_still_flagged(self):
+        self.add(rule("Keep all dates in UTC"))
+        self._old_format()
+        with open(self.md) as f:
+            text = f.read().replace("Keep all dates in UTC", "Keep dates in UTC (except logs)")
+        with open(self.md, "w") as f:
+            f.write(text)
+        report = render.render(self.store, self.root, allow_create=False)
+        self.assertTrue(report["flagged"])
+        self.assertIn(render.OLD_HEADINGS[0], self.read().decode())
+
+    def test_e167_old_section_removed_is_restored_with_the_new_heading(self):
+        with open(self.md, "w") as f:
+            f.write("# Project\n")
+        self.add(rule("Keep all dates in UTC"))
+        self._old_format()
+        with open(self.md, "w") as f:
+            f.write("# Project\n")
+        report = render.render(self.store, self.root, allow_create=False)
+        self.assertIn("restored 1 kept rule", report["notes"][0])
+        self.assertIn(render.HEADING, self.read().decode())
+
+    def test_e167_source_wording(self):
+        def src(who):
+            return render.line_for({"text": "x", "why": "y", "source": {"who": who, "date": "2026-12-08"}})
+        self.assertEqual(src("Dana"), "- x. Why: y. (said by Dana, 2026-12-08)")
+        self.assertEqual(src("learned from a failed run"), "- x. Why: y. (learned from a failed run, 2026-12-08)")
+        self.assertEqual(src("Anna (QA)"), "- x. Why: y. (said by Anna (QA), 2026-12-08)")
+
     def test_e27_crlf_and_bom_kept(self):
         human = b"\xef\xbb\xbf# Project\r\n\r\nLine\r\n"
         with open(self.md, "wb") as f:
@@ -140,7 +200,7 @@ class OtherScopesTest(RenderBase):
         self.add(rule("Write a down migration too", "task", task="writing migrations", keywords=["migration"]))
         self.assertFalse(os.path.exists(self.md))
         text = self.read(os.path.join(self.store.dir, "task-rules.md")).decode()
-        self.assertIn("- Write a down migration too. Why: because. (Dana, ", text)
+        self.assertIn("- Write a down migration too. Why: because. (said by Dana, ", text)
         self.assertIn("When: writing migrations.", text)
 
     def test_e163_inferred_why_is_labelled(self):
@@ -148,9 +208,9 @@ class OtherScopesTest(RenderBase):
                  dict(rule("Keep money in cents"), why="floats lost a cent"),
                  dict(rule("Use pathlib"), why="", why_inferred=True))
         text = self.read().decode()
-        self.assertIn("- Use uv, not pip. Why (inferred): pip kept breaking the lockfile. (Dana, ", text)
-        self.assertIn("- Keep money in cents. Why: floats lost a cent. (Dana, ", text)
-        self.assertIn("- Use pathlib. Why: not stated. (Dana, ", text, "no reason: never marked inferred")
+        self.assertIn("- Use uv, not pip. Why (inferred): pip kept breaking the lockfile. (said by Dana, ", text)
+        self.assertIn("- Keep money in cents. Why: floats lost a cent. (said by Dana, ", text)
+        self.assertIn("- Use pathlib. Why: not stated. (said by Dana, ", text, "no reason: never marked inferred")
         kept = {r["text"]: r for r in self.store.read()["rules"]}
         self.assertTrue(kept["Use uv, not pip"]["why_inferred"])
         self.assertNotIn("why_inferred", kept["Use pathlib"])
@@ -161,14 +221,14 @@ class OtherScopesTest(RenderBase):
             return render.line_for({"text": text, "why": "w", "source": {"who": "D", "date": "2026-12-08"},
                                     "scope": {"kind": "task", "task": task}})
         self.assertEqual(line("When cutting a release, bump VERSION and add a line to CHANGELOG.md", "cutting a release"),
-                         "- Bump VERSION and add a line to CHANGELOG.md. Why: w. (D, 2026-12-08) When: cutting a release.")
+                         "- Bump VERSION and add a line to CHANGELOG.md. Why: w. (said by D, 2026-12-08) When: cutting a release.")
         self.assertEqual(line("When releasing to prod, tag first", "releasing"),
-                         "- Tag first. Why: w. (D, 2026-12-08) When: releasing.", "the lead holds the task")
+                         "- Tag first. Why: w. (said by D, 2026-12-08) When: releasing.", "the lead holds the task")
         self.assertEqual(line("When the build is red, fix it before deploying", "deploying"),
-                         "- When the build is red, fix it before deploying. Why: w. (D, 2026-12-08)",
+                         "- When the build is red, fix it before deploying. Why: w. (said by D, 2026-12-08)",
                          "its own other When stays, and the suffix goes")
         self.assertEqual(line("Bump VERSION", "cutting a release"),
-                         "- Bump VERSION. Why: w. (D, 2026-12-08) When: cutting a release.")
+                         "- Bump VERSION. Why: w. (said by D, 2026-12-08) When: cutting a release.")
         self.assertTrue(render.line_for({"text": "When in doubt, ask", "scope": {"kind": "project"}})
                         .startswith("- When in doubt, ask. Why: not stated."), "other scopes are untouched")
 
