@@ -27,3 +27,14 @@ def find_cue(text):
         return None
     m = _RX.search(text)
     return m.group(0).lower() if m else None
+
+
+# The plugin's own name ("never-say-it-twice-rp", "never say it twice") contains "never".
+_OWN_NAME = re.compile(r"never[\s_-]*say[\s_-]*it[\s_-]*twice(?:[\s_-]*rp)?(?::[\w-]+)?", re.I)
+
+
+def prompt_cue(prompt):
+    """find_cue for a person's prompt: a slash command is not a rule, and our own name is not a cue."""
+    if not isinstance(prompt, str) or prompt.lstrip().startswith("/"):
+        return None
+    return find_cue(_OWN_NAME.sub(" ", prompt))

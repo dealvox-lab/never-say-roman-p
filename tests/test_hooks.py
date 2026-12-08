@@ -35,6 +35,14 @@ class HookBase(unittest.TestCase):
         self.tmpdir = os.path.join(self.tmp.name, "tmp")
         os.makedirs(self.cwd)
         os.makedirs(self.tmpdir)
+        self.mark_briefed("s1")
+
+    def mark_briefed(self, sid):
+        """As if SessionStart ran: most tests send a prompt without one."""
+        d = os.path.join(self.tmpdir, "nsit-{}".format(os.getuid()))
+        os.makedirs(d, mode=0o700, exist_ok=True)
+        with open(os.path.join(d, sid + ".json"), "w") as f:
+            json.dump({"briefed": True}, f)
 
     def tearDown(self):
         self.tmp.cleanup()
@@ -107,6 +115,41 @@ class SessionStartTest(HookBase):
                        check=True, stdout=subprocess.PIPE)
         ctx = self.hook("SessionStart", {"source": "startup"})["hookSpecificOutput"]["additionalContext"]
         self.assertIn("kept: 1 project-wide", ctx)
+
+
+class OwnNameTest(HookBase):
+    """E168: our own command or name is not a cue, so no reminder and no Stop sweep."""
+    def test_own_name_is_no_cue(self):
+        for p in ["/never-say-it-twice-rp:status", "/plugin install never-say-it-twice-rp@hackathon",
+                  "the never-say-it-twice plugin is great"]:
+            self.assertIsNone(self.hook("UserPromptSubmit", {"prompt": p}), p)
+        self.assertIsNone(self.hook("Stop", {}))
+
+    def test_real_cue_still_counts(self):
+        out = self.hook("UserPromptSubmit", {"prompt": "never edit migrations"})
+        self.assertIn("remember skill", out["hookSpecificOutput"]["additionalContext"])
+
+
+class LateBriefTest(HookBase):
+    """E169: a mid-session install never gets SessionStart; the first prompt gets the brief once."""
+    def ctx(self, sid, prompt="fix the typo in the README"):
+        out = self.hook("UserPromptSubmit", {"session_id": sid, "prompt": prompt})
+        return out["hookSpecificOutput"]["additionalContext"] if out else ""
+
+    def test_first_prompt_gets_brief_once(self):
+        first = self.ctx("fresh")
+        self.assertIn("nothing kept yet", first)
+        self.assertIn("Status (read-only", first)
+        self.assertEqual(self.ctx("fresh"), "")
+
+    def test_brief_with_a_cue_keeps_both(self):
+        first = self.ctx("fresh", "never edit migrations")
+        self.assertIn("Writer commands", first)
+        self.assertIn("remember skill", first.split("\n\n")[-1])
+
+    def test_session_start_means_no_second_brief(self):
+        self.hook("SessionStart", {"session_id": "started", "source": "startup"})
+        self.assertEqual(self.ctx("started"), "")
 
 
 class PromptAndStopTest(HookBase):

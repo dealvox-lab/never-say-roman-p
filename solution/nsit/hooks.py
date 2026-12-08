@@ -14,7 +14,8 @@ Job 3 (apply a rule only where it belongs):
 
 Job 1 (remember what was agreed):
 - SessionStart: re-render (hash-checked), brief of what's kept, the exact writer commands.
-- UserPromptSubmit: hash the prompt (no text kept); on a strong cue, one line pointing to the skill.
+- UserPromptSubmit: hash the prompt (no text kept); on a strong cue, one line pointing to the skill (never for a
+  slash command or our own name). A session never briefed (mid-session install) gets the SessionStart brief once.
 - PreToolUse: allow the writer's exact shape, but deny add/retire whose quote isn't the person's
   own words from this session (E49).
 - Stop: if a cue was seen and nothing was stored since, block once for a sweep.
@@ -111,9 +112,12 @@ def brief(store):
 def session_start(data):
     session.prune()
     sid = data.get("session_id")
-    if sid and data.get("source") in ("compact", "clear"):
+    if sid:
         state = session.load(sid)
-        if state.pop("seen", None) is not None:
+        if data.get("source") in ("compact", "clear"):
+            state.pop("seen", None)
+        if not state.get("briefed") or data.get("source") in ("compact", "clear"):
+            state["briefed"] = True
             session.save(sid, state)
     root = _root(data)
     store = Store(root)
@@ -197,9 +201,10 @@ def user_prompt_submit(data):
     sid, prompt = data.get("session_id"), data.get("prompt")
     if not isinstance(prompt, str):
         return None
+    late = _late_brief(data, sid)
     state = session.record_prompt(sid, prompt) if sid else {}
-    parts = []
-    if cues.find_cue(prompt):
+    parts = [late["hookSpecificOutput"]["additionalContext"]] if late else []
+    if cues.prompt_cue(prompt):
         parts.append(CUE_CONTEXT)
         if sid:
             state["cue_at"] = time.time()
@@ -225,7 +230,21 @@ def user_prompt_submit(data):
         _mark_seen(state, data, new)
     if sid:
         session.save(sid, state)
-    return _context("UserPromptSubmit", "\n\n".join(parts)) if parts else None
+    if not parts:
+        return None
+    out = _context("UserPromptSubmit", "\n\n".join(parts))
+    if late and late.get("systemMessage"):
+        out["systemMessage"] = late["systemMessage"]
+    return out
+
+
+def _late_brief(data, sid):
+    """A plugin installed mid-session (/plugin install, /reload-plugins) never gets SessionStart, so Claude
+    has no writer or status commands. The first prompt of a session that was never briefed gets the same
+    brief, once (E169). Without a session id we can't remember "once", so nothing."""
+    if not sid or session.load(sid).get("briefed"):
+        return None
+    return session_start(dict(data, source="startup"))
 
 
 def _active(root, kind):

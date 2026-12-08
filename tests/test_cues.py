@@ -25,5 +25,14 @@ class CueTest(unittest.TestCase):
         self.assertIsNone(cues.find_cue(None))
 
 
+    def test_e168_own_command_and_name(self):
+        for p in ["/never-say-it-twice-rp:status", "/plugin install never-say-it-twice-rp@market",
+                  "the never-say-it-twice plugin is great", "Never Say It Twice works", "  /remember never x"]:
+            self.assertIsNone(cues.prompt_cue(p), p)
+        self.assertEqual(cues.prompt_cue("never edit migrations"), "never")
+        self.assertEqual(cues.prompt_cue("never-say-it-twice is on; never edit migrations"), "never")
+        self.assertIsNone(cues.prompt_cue(None))
+
+
 if __name__ == "__main__":
     unittest.main()
